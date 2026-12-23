@@ -221,6 +221,11 @@ code {
   color: var(--text-secondary);
 }
 
+.security-badge[hidden],
+.tank-delta[hidden] {
+  display: none;
+}
+
 .security-badge svg {
   width: 15px;
   height: 15px;
@@ -571,6 +576,11 @@ code {
   border-radius: var(--radius-pill);
   background: var(--status-ok-bg);
   color: var(--status-ok);
+}
+
+.tank-card[data-level="pending"] .tank-badge {
+  background: var(--bg-surface-subtle);
+  color: var(--text-muted);
 }
 
 .tank-card[data-level="warn"] .tank-badge {

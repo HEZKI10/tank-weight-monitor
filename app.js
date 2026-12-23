@@ -1,7 +1,6 @@
 /* ==========================================================================
-   TankScale — Real-Time 4-Tank Weight Monitor (MQTT over WSS + ECDSA P-256)
-   Cryptographically verifies updates from Raspberry Pi Node-RED so nobody
-   can push fake tank weights, even on a public broker or public GitHub Pages.
+   TankScale — Operational Live 4-Tank Weight Monitor
+   MQTT over WSS + ECDSA P-256 Cryptographic Verification (Live-Only)
    ========================================================================== */
 
 (() => {
@@ -12,11 +11,8 @@
   const MAX_HISTORY_POINTS = 24;
 
   const DEFAULT_CONFIG = {
-    mode: "demo", // "demo" | "live"
     brokerUrl: "wss://broker.emqx.io:8084/mqtt",
     topicPrefix: "pi/tanks",
-    // Paste your Raspberry Pi ECDSA P-256 Public Key (Base64 SPKI) here to lock
-    // the deployed GitHub Pages site so ONLY your Raspberry Pi can update it:
     publicKey: "",
     username: "",
     password: "",
@@ -31,26 +27,20 @@
   // Runtime state
   let config = loadConfig();
   let mqttClient = null;
-  let demoInterval = null;
   let lastGlobalTimestamp = null;
   let importedVerifyKey = null;
   let lastVerifiedSeq = -1;
   let lastVerifiedTsMs = 0;
-  let rejectedPacketCount = 0;
 
-  const tankStates = config.tanks.map((t, idx) => {
-    const initialDemoWeights = [742.5, 518.0, 886.4, 154.2];
-    const startWeight = config.mode === "demo" ? initialDemoWeights[idx] : 0;
-    return {
-      id: t.id,
-      weight: startWeight,
-      prevWeight: startWeight,
-      delta: 0,
-      history: config.mode === "demo" ? generateInitialHistory(startWeight, t.capacity) : [],
-      updatedAt: config.mode === "demo" ? new Date() : null,
-      receivedLive: false,
-    };
-  });
+  const tankStates = config.tanks.map((t) => ({
+    id: t.id,
+    weight: null,
+    prevWeight: null,
+    delta: 0,
+    history: [],
+    updatedAt: null,
+    receivedLive: false,
+  }));
 
   // DOM References
   const el = {
@@ -61,18 +51,12 @@
     securityLabel: document.getElementById("securityLabel"),
     connectionStatus: document.getElementById("connectionStatus"),
     connectionLabel: document.getElementById("connectionLabel"),
-    btnModeDemo: document.getElementById("btnModeDemo"),
-    btnModeLive: document.getElementById("btnModeLive"),
     btnOpenSettings: document.getElementById("btnOpenSettings"),
     btnBannerSettings: document.getElementById("btnBannerSettings"),
     btnCloseSettings: document.getElementById("btnCloseSettings"),
     btnCancelSettings: document.getElementById("btnCancelSettings"),
-    btnResetDefaults: document.getElementById("btnResetDefaults"),
     btnToggleTheme: document.getElementById("btnToggleTheme"),
-    btnCopyFlow: document.getElementById("btnCopyFlow"),
-    btnCopyPayload: document.getElementById("btnCopyPayload"),
     btnShareLink: document.getElementById("btnShareLink"),
-    btnSendTestMqtt: document.getElementById("btnSendTestMqtt"),
     noticeBanner: document.getElementById("noticeBanner"),
     noticeText: document.getElementById("noticeText"),
     totalWeight: document.getElementById("totalWeight"),
@@ -81,11 +65,7 @@
     totalCapacityLabel: document.getElementById("totalCapacityLabel"),
     systemAlertSummary: document.getElementById("systemAlertSummary"),
     lastGlobalUpdate: document.getElementById("lastGlobalUpdate"),
-    specBrokerUrl: document.getElementById("specBrokerUrl"),
-    specNodeRedBroker: document.getElementById("specNodeRedBroker"),
-    specCombinedTopic: document.getElementById("specCombinedTopic"),
-    specSecurityMode: document.getElementById("specSecurityMode"),
-    payloadExample: document.getElementById("payloadExample"),
+    footerStatusText: document.getElementById("footerStatusText"),
     settingsModal: document.getElementById("settingsModal"),
     settingsForm: document.getElementById("settingsForm"),
     inputPublicKey: document.getElementById("inputPublicKey"),
@@ -119,14 +99,11 @@
       })),
     };
 
-    // URL query parameter overrides (?broker=wss://...&prefix=my/tanks&pub=...&mode=live)
+    // URL query parameter overrides (?broker=wss://...&prefix=my/tanks&pub=...)
     const params = new URLSearchParams(window.location.search);
     if (params.get("broker")) merged.brokerUrl = params.get("broker").trim();
     if (params.get("prefix")) merged.topicPrefix = sanitizePrefix(params.get("prefix"));
     if (params.get("pub")) merged.publicKey = sanitizePublicKey(params.get("pub"));
-    if (params.get("mode") === "live" || params.get("mode") === "demo") {
-      merged.mode = params.get("mode");
-    }
     return merged;
   }
 
@@ -151,16 +128,6 @@
       .trim();
   }
 
-  function generateInitialHistory(current, capacity) {
-    const pts = [];
-    let val = current;
-    for (let i = 0; i < 14; i++) {
-      pts.unshift(Number(val.toFixed(1)));
-      val = clamp(val + (Math.random() - 0.5) * (capacity * 0.025), 0, capacity);
-    }
-    return pts;
-  }
-
   /* ------------------------------------------------------------------------
      ECDSA P-256 Cryptographic Verification (Web Crypto API)
      ------------------------------------------------------------------------ */
@@ -168,17 +135,15 @@
     importedVerifyKey = null;
     lastVerifiedSeq = -1;
     lastVerifiedTsMs = 0;
-    rejectedPacketCount = 0;
 
     const clean = sanitizePublicKey(base64Spki);
     if (!clean) {
       updateSecurityBadge();
-      updateIntegrationSpecs();
       return false;
     }
 
     if (!window.crypto || !window.crypto.subtle) {
-      setSecurityBadge("rejected", "דרוש HTTPS לאימות");
+      updateSecurityBadge("error");
       return false;
     }
 
@@ -192,13 +157,10 @@
         ["verify"]
       );
       updateSecurityBadge();
-      updateIntegrationSpecs();
       return true;
-    } catch (err) {
-      console.error("[TankScale] Invalid ECDSA public key:", err);
+    } catch {
       importedVerifyKey = null;
-      setSecurityBadge("rejected", "מפתח ציבורי לא תקין");
-      updateIntegrationSpecs();
+      updateSecurityBadge("error");
       return false;
     }
   }
@@ -230,7 +192,7 @@
 
       const payload = JSON.parse(rawEnvelope.data);
 
-      // Replay protection: ignore packets strictly older than last verified packet
+      // Replay protection
       const seqNum = typeof payload.seq === "number" ? payload.seq : null;
       const tsMs = payload.timestamp ? Date.parse(payload.timestamp) : NaN;
 
@@ -264,35 +226,22 @@
     return bytes;
   }
 
-  function setSecurityBadge(state, label) {
+  function updateSecurityBadge(overrideState) {
     if (!el.securityBadge || !el.securityLabel) return;
-    el.securityBadge.dataset.sec = state;
-    el.securityLabel.textContent = label;
-  }
 
-  function updateSecurityBadge() {
-    if (config.mode === "demo") {
-      if (importedVerifyKey) {
-        setSecurityBadge("verified", "ECDSA מוגדר (הדגמה)");
-      } else {
-        setSecurityBadge("demo", "ECDSA מוכן");
-      }
-      return;
-    }
-
-    if (config.publicKey && !importedVerifyKey) {
-      setSecurityBadge("rejected", "מפתח ציבורי לא תקין");
+    if (overrideState === "error" || (config.publicKey && !importedVerifyKey)) {
+      el.securityBadge.hidden = false;
+      el.securityBadge.dataset.sec = "rejected";
+      el.securityLabel.textContent = "שגיאת אימות";
       return;
     }
 
     if (importedVerifyKey) {
-      const label =
-        rejectedPacketCount > 0
-          ? `מאומת ECDSA (${rejectedPacketCount} נדחו)`
-          : "מאומת ECDSA P-256";
-      setSecurityBadge("verified", label);
+      el.securityBadge.hidden = false;
+      el.securityBadge.dataset.sec = "verified";
+      el.securityLabel.textContent = "מאובטח";
     } else {
-      setSecurityBadge("unverified", "ללא חתימה (לא מוגן)");
+      el.securityBadge.hidden = true;
     }
   }
 
@@ -327,15 +276,15 @@
       const card = document.createElement("article");
       card.className = "tank-card";
       card.id = `tankCard-${tank.id}`;
-      card.dataset.level = "ok";
+      card.dataset.level = "pending";
 
       card.innerHTML = `
         <div class="tank-card-head">
           <div class="tank-title-wrap">
-            <span class="tank-id-tag">TANK 0${tank.id}</span>
+            <span class="tank-id-tag">מיכל 0${tank.id}</span>
             <h2 class="tank-name" id="tankName-${tank.id}">${escapeHtml(tank.name)}</h2>
           </div>
-          <span class="tank-badge" id="tankBadge-${tank.id}">תקין</span>
+          <span class="tank-badge" id="tankBadge-${tank.id}">ממתין</span>
         </div>
 
         <div class="tank-visual-wrap">
@@ -376,18 +325,18 @@
             <rect x="35" y="26" width="8" height="130" rx="4" fill="#ffffff" opacity="0.24" />
 
             <rect x="46" y="79" width="58" height="26" rx="13" fill="var(--bg-surface)" fill-opacity="0.9" stroke="var(--border-hairline)" />
-            <text x="75" y="97" text-anchor="middle" class="tank-pct-overlay" id="tankPctText-${tank.id}">0%</text>
+            <text x="75" y="97" text-anchor="middle" class="tank-pct-overlay" id="tankPctText-${tank.id}">--</text>
           </svg>
         </div>
 
         <div class="tank-readout">
           <div class="tank-weight-line">
-            <span class="tank-weight-value mono" id="tankWeight-${tank.id}">0.0</span>
+            <span class="tank-weight-value mono" id="tankWeight-${tank.id}">--</span>
             <span class="tank-weight-unit" id="tankUnit-${tank.id}">${escapeHtml(tank.unit)}</span>
           </div>
           <div class="tank-capacity-row">
             <span id="tankCapText-${tank.id}">קיבולת ${formatNumber(tank.capacity, 0)} ${escapeHtml(tank.unit)}</span>
-            <span class="tank-delta" id="tankDelta-${tank.id}">0.0</span>
+            <span class="tank-delta" id="tankDelta-${tank.id}" hidden></span>
           </div>
         </div>
 
@@ -398,8 +347,8 @@
         </div>
 
         <div class="tank-card-foot">
-          <span id="tankUpdated-${tank.id}">ממתין לנתונים...</span>
-          <span class="tank-topic-chip" dir="ltr" id="tankTopic-${tank.id}">${escapeHtml(config.topicPrefix)}/weights</span>
+          <span id="tankUpdated-${tank.id}">ממתין לעדכון...</span>
+          <span class="tank-remaining" id="tankRemaining-${tank.id}"></span>
         </div>
       `;
 
@@ -415,26 +364,38 @@
     const card = document.getElementById(`tankCard-${id}`);
     if (!card) return;
 
+    document.getElementById(`tankName-${id}`).textContent = cfg.name;
+    document.getElementById(`tankUnit-${id}`).textContent = cfg.unit;
+    document.getElementById(`tankCapText-${id}`).textContent = `קיבולת ${formatNumber(cfg.capacity, 0)} ${cfg.unit}`;
+
+    if (!st.receivedLive || st.weight === null) {
+      card.dataset.level = "pending";
+      document.getElementById(`tankBadge-${id}`).textContent = "ממתין";
+      document.getElementById(`tankWeight-${id}`).textContent = "--";
+      document.getElementById(`tankPctText-${id}`).textContent = "--";
+      document.getElementById(`tankFillGroup-${id}`).style.transform = "translateY(152px)";
+      document.getElementById(`tankDelta-${id}`).hidden = true;
+      document.getElementById(`tankSpark-${id}`).setAttribute("d", "M 0 16 L 220 16");
+      document.getElementById(`tankUpdated-${id}`).textContent = "ממתין לנתונים...";
+      document.getElementById(`tankRemaining-${id}`).textContent = "";
+      return;
+    }
+
     const pct = cfg.capacity > 0 ? clamp((st.weight / cfg.capacity) * 100, 0, 100) : 0;
     const levelState = getLevelState(pct, cfg.lowPct, cfg.highPct);
+    const remaining = Math.max(0, cfg.capacity - st.weight);
 
     card.dataset.level = levelState.key;
 
-    document.getElementById(`tankName-${id}`).textContent = cfg.name;
     document.getElementById(`tankBadge-${id}`).textContent = levelState.label;
     document.getElementById(`tankWeight-${id}`).textContent = formatNumber(st.weight, 1);
-    document.getElementById(`tankUnit-${id}`).textContent = cfg.unit;
-    document.getElementById(`tankCapText-${id}`).textContent = `קיבולת ${formatNumber(cfg.capacity, 0)} ${cfg.unit}`;
     document.getElementById(`tankPctText-${id}`).textContent = `${Math.round(pct)}%`;
-    document.getElementById(`tankTopic-${id}`).textContent = importedVerifyKey
-      ? `${config.topicPrefix}/weights`
-      : `${config.topicPrefix}/${id}`;
 
     const translateY = 152 - (pct / 100) * 150;
-    const fillGroup = document.getElementById(`tankFillGroup-${id}`);
-    fillGroup.style.transform = `translateY(${translateY.toFixed(1)}px)`;
+    document.getElementById(`tankFillGroup-${id}`).style.transform = `translateY(${translateY.toFixed(1)}px)`;
 
     const deltaEl = document.getElementById(`tankDelta-${id}`);
+    deltaEl.hidden = false;
     const roundedDelta = Number(st.delta.toFixed(1));
     deltaEl.classList.remove("is-up", "is-down");
     if (roundedDelta > 0) {
@@ -448,13 +409,10 @@
     }
 
     document.getElementById(`tankSpark-${id}`).setAttribute("d", buildSparklinePath(st.history, cfg.capacity));
-
-    const updEl = document.getElementById(`tankUpdated-${id}`);
-    if (st.updatedAt) {
-      updEl.textContent = `עודכן ${formatClock(st.updatedAt)}`;
-    } else {
-      updEl.textContent = config.mode === "live" ? "ממתין לשידור מאומת..." : "מוכן";
-    }
+    document.getElementById(`tankUpdated-${id}`).textContent = st.updatedAt
+      ? `עודכן ${formatClock(st.updatedAt)}`
+      : "עודכן";
+    document.getElementById(`tankRemaining-${id}`).textContent = `פנוי ${formatNumber(remaining, 0)} ${cfg.unit}`;
 
     if (flash) {
       card.classList.add("just-updated");
@@ -463,15 +421,31 @@
   }
 
   function updateSummary() {
-    let totalW = 0;
+    const activeTanks = tankStates.filter((st) => st.receivedLive && st.weight !== null);
     let totalCap = 0;
+    config.tanks.forEach((cfg) => {
+      totalCap += cfg.capacity;
+    });
+
+    el.totalUnit.textContent = config.tanks[0].unit;
+    el.totalCapacityLabel.textContent = `מתוך ${formatNumber(totalCap, 0)} ${config.tanks[0].unit}`;
+
+    if (activeTanks.length === 0) {
+      el.totalWeight.textContent = "--";
+      el.avgFill.textContent = "--";
+      el.systemAlertSummary.classList.remove("has-warn", "has-crit");
+      el.systemAlertSummary.textContent = "ממתין לנתונים...";
+      return;
+    }
+
+    let totalW = 0;
     let critCount = 0;
     let warnCount = 0;
 
     config.tanks.forEach((cfg, idx) => {
       const st = tankStates[idx];
+      if (!st.receivedLive || st.weight === null) return;
       totalW += st.weight;
-      totalCap += cfg.capacity;
       const pct = cfg.capacity > 0 ? clamp((st.weight / cfg.capacity) * 100, 0, 100) : 0;
       const state = getLevelState(pct, cfg.lowPct, cfg.highPct);
       if (state.key === "crit") critCount++;
@@ -480,9 +454,7 @@
 
     const avgPct = totalCap > 0 ? (totalW / totalCap) * 100 : 0;
     el.totalWeight.textContent = formatNumber(totalW, 1);
-    el.totalUnit.textContent = config.tanks[0].unit;
     el.avgFill.textContent = `${avgPct.toFixed(1)}%`;
-    el.totalCapacityLabel.textContent = `מתוך ${formatNumber(totalCap, 0)} ${config.tanks[0].unit}`;
 
     el.systemAlertSummary.classList.remove("has-warn", "has-crit");
     if (critCount > 0) {
@@ -494,35 +466,11 @@
         warnCount === 1 ? "מיכל 1 למעקב" : `${warnCount} מיכלים למעקב`;
       el.systemAlertSummary.classList.add("has-warn");
     } else {
-      el.systemAlertSummary.textContent = "כל 4 המיכלים תקינים";
+      el.systemAlertSummary.textContent = "כל המיכלים תקינים";
     }
 
     if (lastGlobalTimestamp) {
       el.lastGlobalUpdate.textContent = formatClock(lastGlobalTimestamp);
-    }
-  }
-
-  function updateIntegrationSpecs() {
-    const prefix = config.topicPrefix;
-    el.specBrokerUrl.textContent = config.brokerUrl;
-
-    try {
-      const u = new URL(config.brokerUrl);
-      el.specNodeRedBroker.textContent = `mqtts://${u.hostname}:8883`;
-    } catch {
-      el.specNodeRedBroker.textContent = "mqtts://broker.emqx.io:8883";
-    }
-
-    el.specCombinedTopic.textContent = `${prefix}/weights`;
-
-    if (el.specSecurityMode) {
-      if (importedVerifyKey) {
-        el.specSecurityMode.textContent = "ECDSA P-256 פעיל (חוסם נתונים לא חתומים)";
-      } else if (config.publicKey) {
-        el.specSecurityMode.textContent = "שגיאה: מפתח ציבורי לא תקין";
-      } else {
-        el.specSecurityMode.textContent = "ECDSA P-256 (ממתין להדבקת מפתח ציבורי)";
-      }
     }
   }
 
@@ -554,18 +502,21 @@
   }
 
   /* ------------------------------------------------------------------------
-     Applying Incoming Measurements (Updates ALL fields from Node-RED)
+     Applying Incoming Measurements
      ------------------------------------------------------------------------ */
   function applyFullPayload(payload) {
     if (!payload || typeof payload !== "object") return;
 
-    // Optional page-level title & subtitle controlled from Node-RED
     if (typeof payload.siteTitle === "string" && payload.siteTitle.trim() && el.pageTitle) {
       el.pageTitle.textContent = payload.siteTitle.trim();
       document.title = `${payload.siteTitle.trim()} | TankScale`;
     }
     if (typeof payload.siteSubtitle === "string" && payload.siteSubtitle.trim() && el.pageSubtitle) {
-      el.pageSubtitle.textContent = payload.siteSubtitle.trim();
+      const sub = payload.siteSubtitle.trim();
+      const isLegacyDevSubtitle = /MQTT|ECDSA|Node-RED|Raspberry Pi/i.test(sub);
+      if (!isLegacyDevSubtitle) {
+        el.pageSubtitle.textContent = sub;
+      }
     }
 
     const ts = payload.timestamp || null;
@@ -610,70 +561,16 @@
 
     st.prevWeight = st.weight;
     st.weight = weightNum;
-    st.delta = st.history.length > 0 ? weightNum - st.prevWeight : 0;
+    st.delta = st.receivedLive && st.prevWeight !== null ? weightNum - st.prevWeight : 0;
     st.history.push(Number(weightNum.toFixed(1)));
     if (st.history.length > MAX_HISTORY_POINTS) st.history.shift();
     st.updatedAt = meta.timestamp ? new Date(meta.timestamp) : new Date();
     st.receivedLive = true;
 
     lastGlobalTimestamp = st.updatedAt;
+    hideNotice();
     updateTankCard(tankIndex, true);
     updateSummary();
-  }
-
-  /* ------------------------------------------------------------------------
-     Mode Switching: Demo Simulation vs Live MQTT over WSS
-     ------------------------------------------------------------------------ */
-  function setMode(mode) {
-    config.mode = mode;
-    saveConfig();
-
-    el.btnModeDemo.classList.toggle("is-active", mode === "demo");
-    el.btnModeLive.classList.toggle("is-active", mode === "live");
-
-    if (mode === "demo") {
-      disconnectMqtt();
-      startDemoMode();
-    } else {
-      stopDemoMode();
-      connectMqtt();
-    }
-    updateSecurityBadge();
-  }
-
-  function startDemoMode() {
-    setConnectionBadge("demo", "מצב הדגמה פעיל");
-    hideNotice();
-
-    const fallbackWeights = [742.5, 518.0, 886.4, 154.2];
-    tankStates.forEach((st, idx) => {
-      if (st.history.length === 0) {
-        st.weight = fallbackWeights[idx];
-        st.prevWeight = fallbackWeights[idx];
-        st.history = generateInitialHistory(fallbackWeights[idx], config.tanks[idx].capacity);
-        st.updatedAt = new Date();
-        updateTankCard(idx, false);
-      }
-    });
-    lastGlobalTimestamp = new Date();
-    updateSummary();
-
-    stopDemoMode();
-    demoInterval = setInterval(() => {
-      const idx = Math.floor(Math.random() * 4);
-      const cfg = config.tanks[idx];
-      const st = tankStates[idx];
-      const drift = (Math.random() - 0.48) * (cfg.capacity * 0.018);
-      const nextWeight = clamp(Number((st.weight + drift).toFixed(1)), 15, cfg.capacity * 0.98);
-      applyTankReading(idx, nextWeight);
-    }, 2800);
-  }
-
-  function stopDemoMode() {
-    if (demoInterval) {
-      clearInterval(demoInterval);
-      demoInterval = null;
-    }
   }
 
   /* ------------------------------------------------------------------------
@@ -683,31 +580,25 @@
     disconnectMqtt();
 
     if (typeof window.mqtt === "undefined") {
-      setConnectionBadge("error", "ספריית MQTT לא נטענה");
-      showNotice(
-        "לא ניתן לטעון את ספריית mqtt.js (ייתכן שאין חיבור לאינטרנט). בדקו את החיבור ורעננו את הדף.",
-        false
-      );
+      setConnectionBadge("error", "אין חיבור לרשת");
+      showNotice("לא ניתן להתחבר כרגע. אנא בדקו את החיבור לאינטרנט ורעננו את הדף.");
       return;
     }
 
     if (config.publicKey && !importedVerifyKey) {
-      setConnectionBadge("error", "מפתח ציבורי לא תקין");
-      showNotice(
-        "המפתח הציבורי שהוזן אינו תקין. תקנו אותו בהגדרות כדי לאמת את ההודעות מה-Raspberry Pi.",
-        false
-      );
+      setConnectionBadge("error", "שגיאת מפתח אימות");
+      showNotice("מפתח האימות שהוזן אינו תקין. בדקו את ההגדרות.");
       return;
     }
 
-    setConnectionBadge("connecting", "מתחבר ל-MQTT...");
-    showNotice(`מתחבר אל ${config.brokerUrl} ומאזין ל-Topic: ${config.topicPrefix}/weights`, false);
+    setConnectionBadge("connecting", "מתחבר...");
+    hideNotice();
 
     const options = {
       clean: true,
       connectTimeout: 8000,
       reconnectPeriod: 4000,
-      clientId: `tankscale_web_${Math.random().toString(16).slice(2, 10)}`,
+      clientId: `tankscale_${Math.random().toString(16).slice(2, 10)}`,
     };
 
     if (config.username) options.username = config.username;
@@ -715,33 +606,26 @@
 
     try {
       mqttClient = window.mqtt.connect(config.brokerUrl, options);
-    } catch (err) {
-      setConnectionBadge("error", "כתובת Broker לא תקינה");
-      showNotice(`שגיאה בחיבור ל-Broker: ${err.message}`, false);
+    } catch {
+      setConnectionBadge("error", "כתובת שרת לא תקינה");
+      showNotice("כתובת השרת בהגדרות אינה תקינה.");
       return;
     }
 
     mqttClient.on("connect", () => {
-      setConnectionBadge("connected", "מחובר לשידור חי (MQTT)");
+      setConnectionBadge("connected", "מחובר");
+      hideNotice();
+      if (el.footerStatusText) el.footerStatusText.textContent = "מחובר לשידור חי";
+
       const combinedTopic = `${config.topicPrefix}/weights`;
-      // When ECDSA public key is set, ONLY subscribe to signed combined topic
       const topics = importedVerifyKey
         ? [combinedTopic]
         : [combinedTopic, ...[1, 2, 3, 4].map((n) => `${config.topicPrefix}/${n}`)];
 
       mqttClient.subscribe(topics, { qos: 1 }, (err) => {
         if (err) {
-          showNotice(`החיבור הצליח אך ההרשמה ל-Topic נכשלה: ${err.message}`, false);
-        } else if (importedVerifyKey) {
-          showNotice(
-            `מחובר ומאובטח (ECDSA P-256) · מאזין רק לעדכונים חתומים מה-Raspberry Pi ב-${combinedTopic}.`,
-            false
-          );
-        } else {
-          showNotice(
-            `מחובר אל ${config.brokerUrl} ללא מפתח ציבורי (לא מוגן מפני נתונים שקריים). להפעלת הגנה מלאה, הדביקו בהגדרות את המפתח הציבורי מ-Node-RED.`,
-            true
-          );
+          setConnectionBadge("error", "שגיאת חיבור לערוץ");
+          showNotice("החיבור לשרת הצליח אך לא ניתן להאזין לערוץ הנתונים.");
         }
       });
     });
@@ -752,17 +636,17 @@
 
     mqttClient.on("reconnect", () => {
       setConnectionBadge("connecting", "מתחבר מחדש...");
+      if (el.footerStatusText) el.footerStatusText.textContent = "מנסה להתחבר מחדש...";
     });
 
-    mqttClient.on("error", (err) => {
-      setConnectionBadge("error", "שגיאת חיבור MQTT");
-      showNotice(`שגיאת MQTT: ${err.message || "לא ניתן להתחבר לשרת"}`, false);
+    mqttClient.on("error", () => {
+      setConnectionBadge("error", "שגיאת חיבור");
+      showNotice("לא ניתן להתחבר לשרת הנתונים כרגע.");
     });
 
     mqttClient.on("offline", () => {
-      if (config.mode === "live") {
-        setConnectionBadge("disconnected", "מנותק מהשרת");
-      }
+      setConnectionBadge("disconnected", "לא מקוון");
+      if (el.footerStatusText) el.footerStatusText.textContent = "מנותק";
     });
   }
 
@@ -789,29 +673,20 @@
       parsed = null;
     }
 
-    // STRICT SECURITY MODE: When ECDSA public key is configured, reject ALL
-    // unsigned, unverified, forged, or replayed packets immediately!
+    // Strict verification when public key is configured: silently drop forged/unsigned data
     if (importedVerifyKey) {
       if (topic !== combinedTopic || !parsed || typeof parsed !== "object") {
-        rejectedPacketCount++;
-        updateSecurityBadge();
-        console.warn("[TankScale Security] Rejected non-envelope MQTT message on", topic);
         return;
       }
-
       const result = await verifySignedEnvelope(parsed);
       if (!result.ok) {
-        rejectedPacketCount++;
-        updateSecurityBadge();
-        console.warn("[TankScale Security] Rejected invalid/forged packet:", result.reason);
         return;
       }
-
       applyFullPayload(result.payload);
       return;
     }
 
-    // Unsecured fallback (only when no public key is set yet during initial testing)
+    // Fallback when no public key is configured
     if (topic === combinedTopic && parsed && typeof parsed === "object") {
       if (typeof parsed.data === "string" && typeof parsed.sig === "string") {
         try {
@@ -843,39 +718,6 @@
     }
   }
 
-  function publishTestMqttPacket() {
-    if (importedVerifyKey) {
-      showToast("האתר נעול בחתימת ECDSA — רק ה-Raspberry Pi יכול לשדר נתונים");
-      return;
-    }
-    if (!mqttClient || !mqttClient.connected) {
-      showToast("יש להתחבר קודם ל-MQTT כדי לשלוח קריאת בדיקה");
-      return;
-    }
-
-    const payload = {
-      tanks: config.tanks.map((t) => ({
-        id: t.id,
-        name: t.name,
-        weight: Number((Math.random() * t.capacity * 0.85 + t.capacity * 0.08).toFixed(1)),
-        capacity: t.capacity,
-        unit: t.unit,
-        lowPct: t.lowPct,
-        highPct: t.highPct,
-      })),
-      timestamp: new Date().toISOString(),
-    };
-
-    const topic = `${config.topicPrefix}/weights`;
-    mqttClient.publish(topic, JSON.stringify(payload), { qos: 1, retain: true }, (err) => {
-      if (err) {
-        showToast(`שגיאה בשליחת בדיקה: ${err.message}`);
-      } else {
-        showToast(`נשלחה קריאת בדיקה אל ${topic}`);
-      }
-    });
-  }
-
   /* ------------------------------------------------------------------------
      UI Status & Modal
      ------------------------------------------------------------------------ */
@@ -884,9 +726,8 @@
     el.connectionLabel.textContent = label;
   }
 
-  function showNotice(text, allowTestPublish) {
+  function showNotice(text) {
     el.noticeText.textContent = text;
-    el.btnSendTestMqtt.hidden = !allowTestPublish || Boolean(importedVerifyKey);
     el.noticeBanner.hidden = false;
   }
 
@@ -914,7 +755,7 @@
     });
 
     el.settingsModal.hidden = false;
-    el.inputPublicKey.focus();
+    el.inputBrokerUrl.focus();
   }
 
   function closeSettingsModal() {
@@ -940,63 +781,23 @@
 
     saveConfig();
     await loadVerifyKey(config.publicKey);
-    updateIntegrationSpecs();
     config.tanks.forEach((_, idx) => updateTankCard(idx, false));
     updateSummary();
     closeSettingsModal();
-
-    setMode("live");
-    showToast(
-      importedVerifyKey
-        ? "ההגדרות והמפתח הציבורי נשמרו — מתחבר לשידור חי מאומת"
-        : "ההגדרות נשמרו — מתחבר לשידור חי"
-    );
+    connectMqtt();
+    showToast("ההגדרות נשמרו");
   }
 
-  async function resetToDefaults() {
-    config = JSON.parse(JSON.stringify(DEFAULT_CONFIG));
-    saveConfig();
-    await loadVerifyKey(config.publicKey);
-    updateIntegrationSpecs();
-    createTankCards();
-    updateSummary();
-    closeSettingsModal();
-    setMode("demo");
-    showToast("ההגדרות אופסו לברירת המחדל");
-  }
+  async function copyShareableLink() {
+    const url = new URL(window.location.href);
+    url.searchParams.set("broker", config.brokerUrl);
+    url.searchParams.set("prefix", config.topicPrefix);
+    if (config.publicKey) url.searchParams.set("pub", config.publicKey);
+    else url.searchParams.delete("pub");
 
-  /* ------------------------------------------------------------------------
-     Copy Node-RED Flow, Payload & Shareable Config Link
-     ------------------------------------------------------------------------ */
-  async function copyNodeRedFlow() {
-    let brokerHost = "broker.emqx.io";
-    try {
-      brokerHost = new URL(config.brokerUrl).hostname;
-    } catch {
-      // keep default
-    }
-
-    try {
-      const resp = await fetch("nodered-flow.json", { cache: "no-store" });
-      if (resp.ok) {
-        let text = await resp.text();
-        text = text
-          .replace(/"broker":\s*"[^"]*"/, `"broker": "${brokerHost}"`)
-          .replace(/const TOPIC_PREFIX = '[^']*';/, `const TOPIC_PREFIX = '${config.topicPrefix}';`);
-        await copyToClipboard(text, "ה-Flow המאובטח ל-Node-RED הועתק! לחצו Ctrl+I ב-Node-RED לייבוא");
-        return;
-      }
-    } catch {
-      // Fall through if opened via file://
-    }
-
-    showToast("הורידו את הקובץ nodered-flow.json באמצעות כפתור ההורדה");
-  }
-
-  async function copyToClipboard(text, successMessage) {
+    const text = url.toString();
     try {
       await navigator.clipboard.writeText(text);
-      showToast(successMessage);
     } catch {
       const ta = document.createElement("textarea");
       ta.value = text;
@@ -1006,18 +807,8 @@
       ta.select();
       document.execCommand("copy");
       document.body.removeChild(ta);
-      showToast(successMessage);
     }
-  }
-
-  function copyShareableLink() {
-    const url = new URL(window.location.href);
-    url.searchParams.set("broker", config.brokerUrl);
-    url.searchParams.set("prefix", config.topicPrefix);
-    if (config.publicKey) url.searchParams.set("pub", config.publicKey);
-    else url.searchParams.delete("pub");
-    url.searchParams.set("mode", "live");
-    copyToClipboard(url.toString(), "הקישור עם הגדרות ה-MQTT והמפתח הציבורי הועתק ללוח");
+    showToast("הקישור הועתק ללוח");
   }
 
   /* ------------------------------------------------------------------------
@@ -1030,7 +821,7 @@
     if (toastTimer) clearTimeout(toastTimer);
     toastTimer = setTimeout(() => {
       el.toast.hidden = true;
-    }, 3400);
+    }, 2800);
   }
 
   function clamp(num, min, max) {
@@ -1068,15 +859,12 @@
      Event Wiring & Boot
      ------------------------------------------------------------------------ */
   function bindEvents() {
-    el.btnModeDemo.addEventListener("click", () => setMode("demo"));
-    el.btnModeLive.addEventListener("click", () => setMode("live"));
     el.btnOpenSettings.addEventListener("click", openSettingsModal);
     el.btnBannerSettings.addEventListener("click", openSettingsModal);
     el.btnCloseSettings.addEventListener("click", closeSettingsModal);
     el.btnCancelSettings.addEventListener("click", closeSettingsModal);
-    el.btnResetDefaults.addEventListener("click", resetToDefaults);
     el.btnToggleTheme.addEventListener("click", toggleTheme);
-    el.btnSendTestMqtt.addEventListener("click", publishTestMqttPacket);
+    el.btnShareLink.addEventListener("click", copyShareableLink);
     el.settingsForm.addEventListener("submit", handleSettingsSave);
 
     el.settingsModal.addEventListener("click", (evt) => {
@@ -1088,30 +876,15 @@
         closeSettingsModal();
       }
     });
-
-    document.querySelectorAll(".chip-btn[data-broker]").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        el.inputBrokerUrl.value = btn.dataset.broker;
-      });
-    });
-
-    el.btnCopyFlow.addEventListener("click", copyNodeRedFlow);
-
-    el.btnCopyPayload.addEventListener("click", () => {
-      copyToClipboard(el.payloadExample.textContent, "דוגמת המעטפה החתומה הועתקה ללוח");
-    });
-
-    el.btnShareLink.addEventListener("click", copyShareableLink);
   }
 
   async function init() {
     initTheme();
     await loadVerifyKey(config.publicKey);
-    updateIntegrationSpecs();
     createTankCards();
     updateSummary();
     bindEvents();
-    setMode(config.mode);
+    connectMqtt();
   }
 
   document.addEventListener("DOMContentLoaded", init);
