@@ -1,5 +1,5 @@
 /* ==========================================================================
-   מערכת שקילה — Live Read-Only 4-Tank Weight Monitor
+   מערכת שקילה — 4 Numbered Tanks + 2 Oil Tanks (Latest Reading Only)
    MQTT over WSS + ECDSA P-256 Verification + Accessibility & Dark Mode
    ========================================================================== */
 
@@ -8,7 +8,6 @@
 
   const THEME_KEY = "weighing_theme_v1";
   const A11Y_KEY = "weighing_a11y_v1";
-  const MAX_HISTORY_POINTS = 24;
 
   const FALLBACK_CONFIG = {
     brokerUrl: "wss://broker.emqx.io:8084/mqtt",
@@ -17,12 +16,13 @@
     username: "",
     password: "",
     siteTitle: "מערכת שקילה",
-    siteSubtitle: "תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בכל ארבעת המיכלים.",
     tanks: [
-      { id: 1, name: "מיכל 1 — ראשי", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
-      { id: 2, name: "מיכל 2 — עתודה", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
-      { id: 3, name: "מיכל 3 — תערובת", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
-      { id: 4, name: "מיכל 4 — אספקה", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
+      { id: 1, name: "1",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 2, name: "2",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 3, name: "3",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 4, name: "4",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 5, name: "שמן 1", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 6, name: "שמן 2", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
     ],
   };
 
@@ -57,10 +57,9 @@
     };
   }
 
-  // Strictly read-only configuration sourced exclusively from index.html
   const config = loadHtmlConfig();
 
-  // Runtime state
+  // Runtime state (latest reading only — no history)
   let mqttClient = null;
   let lastGlobalTimestamp = null;
   let importedVerifyKey = null;
@@ -70,9 +69,6 @@
   const tankStates = config.tanks.map((t) => ({
     id: t.id,
     weight: null,
-    prevWeight: null,
-    delta: 0,
-    history: [],
     updatedAt: null,
     receivedLive: false,
   }));
@@ -80,8 +76,8 @@
   // DOM References
   const el = {
     pageTitle: document.getElementById("pageTitle"),
-    pageSubtitle: document.getElementById("pageSubtitle"),
-    tanksGrid: document.getElementById("tanksGrid"),
+    mainTanksGrid: document.getElementById("mainTanksGrid"),
+    oilTanksGrid: document.getElementById("oilTanksGrid"),
     connectionStatus: document.getElementById("connectionStatus"),
     connectionLabel: document.getElementById("connectionLabel"),
     btnToggleTheme: document.getElementById("btnToggleTheme"),
@@ -94,10 +90,10 @@
     btnA11yReset: document.getElementById("btnA11yReset"),
     noticeBanner: document.getElementById("noticeBanner"),
     noticeText: document.getElementById("noticeText"),
-    totalWeight: document.getElementById("totalWeight"),
-    totalUnit: document.getElementById("totalUnit"),
-    avgFill: document.getElementById("avgFill"),
-    totalCapacityLabel: document.getElementById("totalCapacityLabel"),
+    totalMainWeight: document.getElementById("totalMainWeight"),
+    totalMainUnit: document.getElementById("totalMainUnit"),
+    totalOilWeight: document.getElementById("totalOilWeight"),
+    totalOilUnit: document.getElementById("totalOilUnit"),
     systemAlertSummary: document.getElementById("systemAlertSummary"),
     lastGlobalUpdate: document.getElementById("lastGlobalUpdate"),
     footerStatusText: document.getElementById("footerStatusText"),
@@ -190,7 +186,7 @@
      Theme (Dark / Light) & Accessibility Controls
      ------------------------------------------------------------------------ */
   const DEFAULT_A11Y = {
-    fontScale: "normal", // "normal" | "large" | "xlarge"
+    fontScale: "normal",
     highContrast: false,
     reduceMotion: false,
     readableFont: false,
@@ -283,93 +279,124 @@
   }
 
   /* ------------------------------------------------------------------------
-     Rendering Tanks & Summary
+     Rendering 4 Main Numbered Tanks + 2 Oil Tanks (No History)
      ------------------------------------------------------------------------ */
+  function buildTankSvg(tank) {
+    const clipId = `tank-clip-${tank.id}`;
+    return `
+      <svg class="tank-svg" viewBox="0 0 150 185" role="img" aria-label="מד מפלס ${escapeAttr(tank.name)}">
+        <defs>
+          <clipPath id="${clipId}">
+            <rect x="26" y="16" width="98" height="152" rx="22" />
+          </clipPath>
+        </defs>
+
+        <rect x="26" y="16" width="98" height="152" rx="22"
+              fill="var(--tank-shell-bg)"
+              stroke="var(--tank-shell-stroke)"
+              stroke-width="2.2" />
+
+        <rect x="61" y="6" width="28" height="11" rx="4"
+              fill="var(--tank-shell-stroke)" />
+        <path d="M40 168 L36 179 M110 168 L114 179"
+              stroke="var(--tank-shell-stroke)" stroke-width="4" stroke-linecap="round" />
+
+        <g clip-path="url(#${clipId})">
+          <g class="tank-fill-group" id="tankFillGroup-${tank.id}" style="transform: translateY(152px)">
+            <path class="tank-liquid-color tank-wave"
+                  d="M 0 16 Q 20 8 40 16 T 80 16 T 120 16 T 160 16 T 200 16 T 240 16 L 240 190 L 0 190 Z"
+                  opacity="0.88" />
+            <rect x="20" y="20" width="110" height="165" class="tank-liquid-color" opacity="0.96" />
+          </g>
+        </g>
+
+        <g stroke="var(--tank-tick)" stroke-width="1.3" opacity="0.75">
+          <line x1="130" y1="30" x2="138" y2="30" />
+          <line x1="130" y1="64" x2="136" y2="64" />
+          <line x1="130" y1="98" x2="138" y2="98" />
+          <line x1="130" y1="132" x2="136" y2="132" />
+          <line x1="130" y1="162" x2="138" y2="162" />
+        </g>
+
+        <rect x="35" y="26" width="8" height="130" rx="4" fill="#ffffff" opacity="0.24" />
+
+        <rect x="46" y="79" width="58" height="26" rx="13" fill="var(--bg-surface)" fill-opacity="0.92" stroke="var(--border-hairline)" />
+        <text x="75" y="97" text-anchor="middle" class="tank-pct-overlay" id="tankPctText-${tank.id}">--</text>
+      </svg>
+    `;
+  }
+
   function createTankCards() {
-    el.tanksGrid.innerHTML = "";
+    el.mainTanksGrid.innerHTML = "";
+    el.oilTanksGrid.innerHTML = "";
+
     config.tanks.forEach((tank, idx) => {
-      const clipId = `tank-clip-${tank.id}`;
+      const isOil = tank.kind === "oil";
       const card = document.createElement("article");
-      card.className = "tank-card";
+      card.className = isOil ? "tank-card tank-card-oil" : "tank-card";
       card.id = `tankCard-${tank.id}`;
+      card.dataset.kind = tank.kind;
       card.dataset.level = "pending";
       card.setAttribute("aria-live", "polite");
 
-      card.innerHTML = `
-        <div class="tank-card-head">
-          <div class="tank-title-wrap">
-            <span class="tank-id-tag">מיכל 0${tank.id}</span>
-            <h2 class="tank-name" id="tankName-${tank.id}">${escapeHtml(tank.name)}</h2>
+      if (isOil) {
+        card.innerHTML = `
+          <div class="oil-card-body">
+            <div class="tank-visual-wrap tank-visual-compact">
+              ${buildTankSvg(tank)}
+            </div>
+
+            <div class="oil-card-info">
+              <div class="tank-card-head">
+                <h3 class="tank-name" id="tankName-${tank.id}">${escapeHtml(tank.name)}</h3>
+                <span class="tank-badge" id="tankBadge-${tank.id}">ממתין</span>
+              </div>
+
+              <div class="tank-readout tank-readout-oil">
+                <div class="tank-weight-line">
+                  <span class="tank-weight-value mono" id="tankWeight-${tank.id}">--</span>
+                  <span class="tank-weight-unit" id="tankUnit-${tank.id}">${escapeHtml(tank.unit)}</span>
+                </div>
+                <div class="tank-capacity-row">
+                  <span id="tankCapText-${tank.id}">מתוך ${formatNumber(tank.capacity, 0)} ${escapeHtml(tank.unit)}</span>
+                </div>
+              </div>
+
+              <div class="tank-card-foot">
+                <span id="tankUpdated-${tank.id}">ממתין לקריאה...</span>
+              </div>
+            </div>
           </div>
-          <span class="tank-badge" id="tankBadge-${tank.id}">ממתין</span>
-        </div>
-
-        <div class="tank-visual-wrap">
-          <svg class="tank-svg" viewBox="0 0 150 185" role="img" aria-label="מד מפלס ${escapeAttr(tank.name)}">
-            <defs>
-              <clipPath id="${clipId}">
-                <rect x="26" y="16" width="98" height="152" rx="22" />
-              </clipPath>
-            </defs>
-
-            <rect x="26" y="16" width="98" height="152" rx="22"
-                  fill="var(--tank-shell-bg)"
-                  stroke="var(--tank-shell-stroke)"
-                  stroke-width="2.2" />
-
-            <rect x="61" y="6" width="28" height="11" rx="4"
-                  fill="var(--tank-shell-stroke)" />
-            <path d="M40 168 L36 179 M110 168 L114 179"
-                  stroke="var(--tank-shell-stroke)" stroke-width="4" stroke-linecap="round" />
-
-            <g clip-path="url(#${clipId})">
-              <g class="tank-fill-group" id="tankFillGroup-${tank.id}" style="transform: translateY(152px)">
-                <path class="tank-liquid-color tank-wave"
-                      d="M 0 16 Q 20 8 40 16 T 80 16 T 120 16 T 160 16 T 200 16 T 240 16 L 240 190 L 0 190 Z"
-                      opacity="0.88" />
-                <rect x="20" y="20" width="110" height="165" class="tank-liquid-color" opacity="0.96" />
-              </g>
-            </g>
-
-            <g stroke="var(--tank-tick)" stroke-width="1.3" opacity="0.75">
-              <line x1="130" y1="30" x2="138" y2="30" />
-              <line x1="130" y1="64" x2="136" y2="64" />
-              <line x1="130" y1="98" x2="138" y2="98" />
-              <line x1="130" y1="132" x2="136" y2="132" />
-              <line x1="130" y1="162" x2="138" y2="162" />
-            </g>
-
-            <rect x="35" y="26" width="8" height="130" rx="4" fill="#ffffff" opacity="0.24" />
-
-            <rect x="46" y="79" width="58" height="26" rx="13" fill="var(--bg-surface)" fill-opacity="0.92" stroke="var(--border-hairline)" />
-            <text x="75" y="97" text-anchor="middle" class="tank-pct-overlay" id="tankPctText-${tank.id}">--</text>
-          </svg>
-        </div>
-
-        <div class="tank-readout">
-          <div class="tank-weight-line">
-            <span class="tank-weight-value mono" id="tankWeight-${tank.id}">--</span>
-            <span class="tank-weight-unit" id="tankUnit-${tank.id}">${escapeHtml(tank.unit)}</span>
+        `;
+        el.oilTanksGrid.appendChild(card);
+      } else {
+        card.innerHTML = `
+          <div class="tank-card-head">
+            <h2 class="tank-name tank-name-num mono" id="tankName-${tank.id}">${escapeHtml(tank.name)}</h2>
+            <span class="tank-badge" id="tankBadge-${tank.id}">ממתין</span>
           </div>
-          <div class="tank-capacity-row">
-            <span id="tankCapText-${tank.id}">קיבולת ${formatNumber(tank.capacity, 0)} ${escapeHtml(tank.unit)}</span>
-            <span class="tank-delta" id="tankDelta-${tank.id}" hidden></span>
+
+          <div class="tank-visual-wrap">
+            ${buildTankSvg(tank)}
           </div>
-        </div>
 
-        <div class="tank-sparkline-wrap" aria-hidden="true">
-          <svg class="tank-sparkline" viewBox="0 0 220 32" preserveAspectRatio="none">
-            <path class="tank-sparkline-path" id="tankSpark-${tank.id}" d="" />
-          </svg>
-        </div>
+          <div class="tank-readout">
+            <div class="tank-weight-line">
+              <span class="tank-weight-value mono" id="tankWeight-${tank.id}">--</span>
+              <span class="tank-weight-unit" id="tankUnit-${tank.id}">${escapeHtml(tank.unit)}</span>
+            </div>
+            <div class="tank-capacity-row">
+              <span id="tankCapText-${tank.id}">מתוך ${formatNumber(tank.capacity, 0)} ${escapeHtml(tank.unit)}</span>
+            </div>
+          </div>
 
-        <div class="tank-card-foot">
-          <span id="tankUpdated-${tank.id}">ממתין לעדכון...</span>
-          <span class="tank-remaining" id="tankRemaining-${tank.id}"></span>
-        </div>
-      `;
+          <div class="tank-card-foot">
+            <span id="tankUpdated-${tank.id}">ממתין לקריאה...</span>
+          </div>
+        `;
+        el.mainTanksGrid.appendChild(card);
+      }
 
-      el.tanksGrid.appendChild(card);
       updateTankCard(idx, false);
     });
   }
@@ -383,7 +410,7 @@
 
     document.getElementById(`tankName-${id}`).textContent = cfg.name;
     document.getElementById(`tankUnit-${id}`).textContent = cfg.unit;
-    document.getElementById(`tankCapText-${id}`).textContent = `קיבולת ${formatNumber(cfg.capacity, 0)} ${cfg.unit}`;
+    document.getElementById(`tankCapText-${id}`).textContent = `מתוך ${formatNumber(cfg.capacity, 0)} ${cfg.unit}`;
 
     if (!st.receivedLive || st.weight === null) {
       card.dataset.level = "pending";
@@ -391,45 +418,25 @@
       document.getElementById(`tankWeight-${id}`).textContent = "--";
       document.getElementById(`tankPctText-${id}`).textContent = "--";
       document.getElementById(`tankFillGroup-${id}`).style.transform = "translateY(152px)";
-      document.getElementById(`tankDelta-${id}`).hidden = true;
-      document.getElementById(`tankSpark-${id}`).setAttribute("d", "M 0 16 L 220 16");
-      document.getElementById(`tankUpdated-${id}`).textContent = "ממתין לנתונים...";
-      document.getElementById(`tankRemaining-${id}`).textContent = "";
+      document.getElementById(`tankUpdated-${id}`).textContent = "ממתין לקריאה...";
       return;
     }
 
     const pct = cfg.capacity > 0 ? clamp((st.weight / cfg.capacity) * 100, 0, 100) : 0;
     const levelState = getLevelState(pct, cfg.lowPct, cfg.highPct);
-    const remaining = Math.max(0, cfg.capacity - st.weight);
 
     card.dataset.level = levelState.key;
 
     document.getElementById(`tankBadge-${id}`).textContent = levelState.label;
-    document.getElementById(`tankWeight-${id}`).textContent = formatNumber(st.weight, 1);
+    document.getElementById(`tankWeight-${id}`).textContent = formatWeight(st.weight, cfg.capacity);
     document.getElementById(`tankPctText-${id}`).textContent = `${Math.round(pct)}%`;
 
     const translateY = 152 - (pct / 100) * 150;
     document.getElementById(`tankFillGroup-${id}`).style.transform = `translateY(${translateY.toFixed(1)}px)`;
 
-    const deltaEl = document.getElementById(`tankDelta-${id}`);
-    deltaEl.hidden = false;
-    const roundedDelta = Number(st.delta.toFixed(1));
-    deltaEl.classList.remove("is-up", "is-down");
-    if (roundedDelta > 0) {
-      deltaEl.textContent = `+${roundedDelta.toFixed(1)}`;
-      deltaEl.classList.add("is-up");
-    } else if (roundedDelta < 0) {
-      deltaEl.textContent = `${roundedDelta.toFixed(1)}`;
-      deltaEl.classList.add("is-down");
-    } else {
-      deltaEl.textContent = "יציב";
-    }
-
-    document.getElementById(`tankSpark-${id}`).setAttribute("d", buildSparklinePath(st.history, cfg.capacity));
     document.getElementById(`tankUpdated-${id}`).textContent = st.updatedAt
-      ? `עודכן ${formatClock(st.updatedAt)}`
+      ? `קריאה אחרונה ${formatClock(st.updatedAt)}`
       : "עודכן";
-    document.getElementById(`tankRemaining-${id}`).textContent = `פנוי ${formatNumber(remaining, 0)} ${cfg.unit}`;
 
     if (flash && !a11yState.reduceMotion) {
       card.classList.add("just-updated");
@@ -438,43 +445,44 @@
   }
 
   function updateSummary() {
-    const activeTanks = tankStates.filter((st) => st.receivedLive && st.weight !== null);
-    let totalCap = 0;
-    config.tanks.forEach((cfg) => {
-      totalCap += cfg.capacity;
-    });
-
-    el.totalUnit.textContent = config.tanks[0].unit;
-    el.totalCapacityLabel.textContent = `מתוך ${formatNumber(totalCap, 0)} ${config.tanks[0].unit}`;
-
-    if (activeTanks.length === 0) {
-      el.totalWeight.textContent = "--";
-      el.avgFill.textContent = "--";
-      el.systemAlertSummary.classList.remove("has-warn", "has-crit");
-      el.systemAlertSummary.textContent = "ממתין לנתונים...";
-      return;
-    }
-
-    let totalW = 0;
+    let mainW = 0;
+    let mainActive = 0;
+    let oilW = 0;
+    let oilActive = 0;
     let critCount = 0;
     let warnCount = 0;
 
     config.tanks.forEach((cfg, idx) => {
       const st = tankStates[idx];
       if (!st.receivedLive || st.weight === null) return;
-      totalW += st.weight;
+
+      if (cfg.kind === "oil") {
+        oilW += st.weight;
+        oilActive++;
+      } else {
+        mainW += st.weight;
+        mainActive++;
+      }
+
       const pct = cfg.capacity > 0 ? clamp((st.weight / cfg.capacity) * 100, 0, 100) : 0;
       const state = getLevelState(pct, cfg.lowPct, cfg.highPct);
       if (state.key === "crit") critCount++;
       else if (state.key === "warn") warnCount++;
     });
 
-    const avgPct = totalCap > 0 ? (totalW / totalCap) * 100 : 0;
-    el.totalWeight.textContent = formatNumber(totalW, 1);
-    el.avgFill.textContent = `${avgPct.toFixed(1)}%`;
+    const mainCap = config.tanks[0]?.capacity || 10;
+    const oilCap = config.tanks[4]?.capacity || 10;
+
+    el.totalMainUnit.textContent = config.tanks[0]?.unit || "טון";
+    el.totalOilUnit.textContent = config.tanks[4]?.unit || "טון";
+
+    el.totalMainWeight.textContent = mainActive > 0 ? formatWeight(mainW, mainCap) : "--";
+    el.totalOilWeight.textContent = oilActive > 0 ? formatWeight(oilW, oilCap) : "--";
 
     el.systemAlertSummary.classList.remove("has-warn", "has-crit");
-    if (critCount > 0) {
+    if (mainActive + oilActive === 0) {
+      el.systemAlertSummary.textContent = "ממתין לנתונים...";
+    } else if (critCount > 0) {
       el.systemAlertSummary.textContent =
         critCount === 1 ? "מיכל 1 ברמת התראה" : `${critCount} מיכלים ברמת התראה`;
       el.systemAlertSummary.classList.add("has-crit");
@@ -483,7 +491,7 @@
         warnCount === 1 ? "מיכל 1 למעקב" : `${warnCount} מיכלים למעקב`;
       el.systemAlertSummary.classList.add("has-warn");
     } else {
-      el.systemAlertSummary.textContent = "כל המיכלים תקינים";
+      el.systemAlertSummary.textContent = "הכל תקין";
     }
 
     if (lastGlobalTimestamp) {
@@ -492,52 +500,17 @@
   }
 
   function getLevelState(pct, lowPct, highPct) {
-    if (pct <= lowPct) return { key: "crit", label: "מפלס נמוך" };
+    if (pct <= lowPct) return { key: "crit", label: "נמוך" };
     if (pct >= highPct) return { key: "crit", label: "כמעט מלא" };
     if (pct <= lowPct + 15) return { key: "warn", label: "למעקב" };
     return { key: "ok", label: "תקין" };
   }
 
-  function buildSparklinePath(points, capacity) {
-    if (!points || points.length < 2) {
-      return "M 0 16 L 220 16";
-    }
-    const width = 220;
-    const height = 28;
-    const padY = 2;
-    const maxVal = Math.max(capacity, ...points, 1);
-    const minVal = 0;
-
-    return points
-      .map((val, i) => {
-        const x = (i / (points.length - 1)) * width;
-        const norm = (val - minVal) / (maxVal - minVal);
-        const y = height - norm * (height - padY * 2) - padY;
-        return `${i === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`;
-      })
-      .join(" ");
-  }
-
   /* ------------------------------------------------------------------------
-     Applying Incoming Measurements
+     Applying Incoming Measurements (Latest Value Only)
      ------------------------------------------------------------------------ */
   function applyFullPayload(payload) {
     if (!payload || typeof payload !== "object") return;
-
-    if (typeof payload.siteTitle === "string" && payload.siteTitle.trim() && el.pageTitle) {
-      const cleanTitle = payload.siteTitle.trim();
-      if (!/tankscale/i.test(cleanTitle)) {
-        el.pageTitle.textContent = cleanTitle;
-        document.title = `${cleanTitle} | מערכת שקילה`;
-      }
-    }
-    if (typeof payload.siteSubtitle === "string" && payload.siteSubtitle.trim() && el.pageSubtitle) {
-      const sub = payload.siteSubtitle.trim();
-      const isLegacyDevSubtitle = /MQTT|ECDSA|Node-RED|Raspberry Pi|TankScale/i.test(sub);
-      if (!isLegacyDevSubtitle) {
-        el.pageSubtitle.textContent = sub;
-      }
-    }
 
     const ts = payload.timestamp || null;
     if (Array.isArray(payload.tanks)) {
@@ -546,7 +519,6 @@
         if (item && typeof item.weight !== "undefined") {
           applyTankReading(idx, item.weight, {
             capacity: item.capacity,
-            name: item.name,
             unit: item.unit,
             lowPct: item.lowPct,
             highPct: item.highPct,
@@ -557,8 +529,9 @@
       return;
     }
 
-    [1, 2, 3, 4].forEach((n, idx) => {
-      const val = payload[`tank${n}`] ?? payload[String(n)];
+    [1, 2, 3, 4, 5, 6].forEach((n, idx) => {
+      const oilKey = n === 5 ? "oil1" : n === 6 ? "oil2" : null;
+      const val = payload[`tank${n}`] ?? (oilKey ? payload[oilKey] : undefined) ?? payload[String(n)];
       if (typeof val === "number" || typeof val === "string") {
         applyTankReading(idx, val, { timestamp: ts });
       }
@@ -574,16 +547,11 @@
     const st = tankStates[tankIndex];
 
     if (typeof meta.capacity === "number" && meta.capacity > 0) cfg.capacity = meta.capacity;
-    if (typeof meta.name === "string" && meta.name.trim()) cfg.name = meta.name.trim();
     if (typeof meta.unit === "string" && meta.unit.trim()) cfg.unit = meta.unit.trim();
     if (typeof meta.lowPct === "number" && meta.lowPct >= 0 && meta.lowPct < 100) cfg.lowPct = meta.lowPct;
     if (typeof meta.highPct === "number" && meta.highPct > 0 && meta.highPct <= 100) cfg.highPct = meta.highPct;
 
-    st.prevWeight = st.weight;
     st.weight = weightNum;
-    st.delta = st.receivedLive && st.prevWeight !== null ? weightNum - st.prevWeight : 0;
-    st.history.push(Number(weightNum.toFixed(1)));
-    if (st.history.length > MAX_HISTORY_POINTS) st.history.shift();
     st.updatedAt = meta.timestamp ? new Date(meta.timestamp) : new Date();
     st.receivedLive = true;
 
@@ -640,7 +608,12 @@
       const combinedTopic = `${config.topicPrefix}/weights`;
       const topics = importedVerifyKey
         ? [combinedTopic]
-        : [combinedTopic, ...[1, 2, 3, 4].map((n) => `${config.topicPrefix}/${n}`)];
+        : [
+            combinedTopic,
+            ...[1, 2, 3, 4, 5, 6].map((n) => `${config.topicPrefix}/${n}`),
+            `${config.topicPrefix}/oil1`,
+            `${config.topicPrefix}/oil2`,
+          ];
 
       mqttClient.subscribe(topics, { qos: 1 }, (err) => {
         if (err) {
@@ -718,13 +691,19 @@
       return;
     }
 
-    const match = topic.match(/\/([1-4])$/);
-    if (match) {
-      const idx = Number(match[1]) - 1;
+    let idx = -1;
+    const oilMatch = topic.match(/\/oil([1-2])$/i);
+    if (oilMatch) {
+      idx = 3 + Number(oilMatch[1]); // oil1 -> 4 (id 5), oil2 -> 5 (id 6)
+    } else {
+      const numMatch = topic.match(/\/([1-6])$/);
+      if (numMatch) idx = Number(numMatch[1]) - 1;
+    }
+
+    if (idx >= 0) {
       if (parsed && typeof parsed === "object" && typeof parsed.weight !== "undefined") {
         applyTankReading(idx, parsed.weight, {
           capacity: parsed.capacity,
-          name: parsed.name,
           unit: parsed.unit,
           lowPct: parsed.lowPct,
           highPct: parsed.highPct,
@@ -755,6 +734,11 @@
 
   function clamp(num, min, max) {
     return Math.min(Math.max(num, min), max);
+  }
+
+  function formatWeight(num, capacity) {
+    const decimals = capacity <= 50 ? 2 : 1;
+    return formatNumber(num, decimals);
   }
 
   function formatNumber(num, decimals = 1) {
@@ -852,10 +836,7 @@
 
     if (config.siteTitle && el.pageTitle) {
       el.pageTitle.textContent = config.siteTitle;
-      document.title = `${config.siteTitle} | ניטור משקל מיכלים`;
-    }
-    if (config.siteSubtitle && el.pageSubtitle) {
-      el.pageSubtitle.textContent = config.siteSubtitle;
+      document.title = config.siteTitle;
     }
 
     await loadVerifyKey(config.publicKey);

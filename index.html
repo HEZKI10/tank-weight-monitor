@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>מערכת שקילה | ניטור משקל מיכלים</title>
+  <title>מערכת שקילה</title>
   <meta
     name="description"
-    content="מערכת שקילה — תצוגה עדכנית בזמן אמת של משקל ותפוסת 4 מיכלים."
+    content="מערכת שקילה — תצוגת משקל עדכנית בזמן אמת."
   />
   <link
     rel="icon"
@@ -22,32 +22,33 @@
   <link rel="stylesheet" href="styles.css" />
   <script>
     /* ======================================================================
-       הגדרות מערכת השקילה — לעריכה על ידי מנהל המערכת בלבד (ללא ממשק באתר)
+       הגדרות מערכת השקילה — לעריכה על ידי מנהל המערכת בלבד
        ====================================================================== */
     window.SYSTEM_CONFIG = {
       // כתובת שרת הנתונים (MQTT over WSS)
       brokerUrl: "wss://broker.emqx.io:8084/mqtt",
 
-      // מזהה הערוץ (Topic Prefix) — חייב להיות זהה לזה שמוגדר ב-Node-RED
+      // מזהה הערוץ (Topic Prefix) — זהה לזה שמוגדר ב-Node-RED
       topicPrefix: "pi/tanks",
 
-      // מפתח ציבורי (ECDSA P-256) מה-Raspberry Pi למניעת דחיפת נתונים שקריים
+      // מפתח ציבורי (ECDSA P-256) מה-Raspberry Pi למניעת נתונים שקריים
       publicKey: "",
 
       // אופציונלי — פרטי קריאה בלבד (ל-Broker פרטי כגון HiveMQ Cloud)
       username: "",
       password: "",
 
-      // כותרות ברירת מחדל
+      // כותרת הדף
       siteTitle: "מערכת שקילה",
-      siteSubtitle: "תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בכל ארבעת המיכלים.",
 
-      // הגדרות ברירת מחדל ל-4 המיכלים (מתעדכנות אוטומטית מהשידור החי)
+      // 4 מיכלים ראשיים (עד 10 טון) + 2 מיכלי שמן
       tanks: [
-        { id: 1, name: "מיכל 1 — ראשי",   capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
-        { id: 2, name: "מיכל 2 — עתודה",  capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
-        { id: 3, name: "מיכל 3 — תערובת", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
-        { id: 4, name: "מיכל 4 — אספקה",  capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 }
+        { id: 1, name: "1",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 2, name: "2",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 3, name: "3",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 4, name: "4",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 5, name: "שמן 1", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 6, name: "שמן 2", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 }
       ]
     };
   </script>
@@ -69,10 +70,7 @@
               <path d="M5 14.5C8 13.2 11 15.8 14 14.5C17 13.2 20 15.8 23 14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
             </svg>
           </div>
-          <div class="brand-text">
-            <span class="brand-name">מערכת שקילה</span>
-            <span class="brand-sub">ניטור משקל בזמן אמת</span>
-          </div>
+          <h1 class="brand-name" id="pageTitle">מערכת שקילה</h1>
         </div>
 
         <div class="topbar-controls">
@@ -86,7 +84,7 @@
               type="button"
               class="icon-btn"
               id="btnToggleA11y"
-              title="תפריט נגישות"
+              title="נגישות"
               aria-label="פתח תפריט נגישות"
               aria-expanded="false"
               aria-controls="a11yPanel"
@@ -161,50 +159,41 @@
     </header>
 
     <main class="main-content" id="mainContent" tabindex="-1">
-      <!-- Hero & Summary Strip -->
-      <section class="hero-section" aria-labelledby="pageTitle">
-        <div class="hero-copy">
-          <h1 id="pageTitle">מערכת שקילה</h1>
-          <p class="hero-subtitle" id="pageSubtitle">
-            תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בכל ארבעת המיכלים.
-          </p>
+      <!-- Compact Summary Strip -->
+      <section class="summary-strip" aria-label="סיכום כללי">
+        <div class="summary-item">
+          <span class="summary-label">סה״כ מיכלים 1–4</span>
+          <div class="summary-value-row">
+            <span class="summary-value mono" id="totalMainWeight">--</span>
+            <span class="summary-unit" id="totalMainUnit">טון</span>
+          </div>
         </div>
 
-        <div class="summary-strip" aria-label="סיכום כללי">
-          <div class="summary-item">
-            <span class="summary-label">משקל כולל</span>
-            <div class="summary-value-row">
-              <span class="summary-value mono" id="totalWeight">--</span>
-              <span class="summary-unit" id="totalUnit">ק״ג</span>
-            </div>
+        <div class="summary-divider" aria-hidden="true"></div>
+
+        <div class="summary-item">
+          <span class="summary-label">סה״כ מיכלי שמן</span>
+          <div class="summary-value-row">
+            <span class="summary-value mono" id="totalOilWeight">--</span>
+            <span class="summary-unit" id="totalOilUnit">טון</span>
           </div>
+        </div>
 
-          <div class="summary-divider" aria-hidden="true"></div>
+        <div class="summary-divider" aria-hidden="true"></div>
 
-          <div class="summary-item">
-            <span class="summary-label">ממוצע תפוסה</span>
-            <div class="summary-value-row">
-              <span class="summary-value mono" id="avgFill">--</span>
-              <span class="summary-sub" id="totalCapacityLabel">מתוך 4,000 ק״ג</span>
-            </div>
+        <div class="summary-item">
+          <span class="summary-label">סטטוס</span>
+          <div class="summary-value-row">
+            <span class="summary-status-text" id="systemAlertSummary">ממתין לנתונים...</span>
           </div>
+        </div>
 
-          <div class="summary-divider" aria-hidden="true"></div>
+        <div class="summary-divider" aria-hidden="true"></div>
 
-          <div class="summary-item">
-            <span class="summary-label">סטטוס מערכת</span>
-            <div class="summary-value-row">
-              <span class="summary-status-text" id="systemAlertSummary">ממתין לנתונים...</span>
-            </div>
-          </div>
-
-          <div class="summary-divider" aria-hidden="true"></div>
-
-          <div class="summary-item">
-            <span class="summary-label">עדכון אחרון</span>
-            <div class="summary-value-row">
-              <span class="summary-value-sm mono" id="lastGlobalUpdate">--:--:--</span>
-            </div>
+        <div class="summary-item">
+          <span class="summary-label">קריאה אחרונה</span>
+          <div class="summary-value-row">
+            <span class="summary-value-sm mono" id="lastGlobalUpdate">--:--:--</span>
           </div>
         </div>
       </section>
@@ -214,9 +203,17 @@
         <div class="notice-text" id="noticeText"></div>
       </div>
 
-      <!-- 4 Tanks Grid -->
-      <section class="tanks-section" aria-label="מצב המיכלים">
-        <div class="tanks-grid" id="tanksGrid">
+      <!-- 4 Main Numbered Tanks -->
+      <section class="tanks-section" aria-label="מיכלים 1 עד 4">
+        <div class="tanks-grid" id="mainTanksGrid">
+          <!-- Rendered dynamically by app.js -->
+        </div>
+      </section>
+
+      <!-- 2 Oil Tanks -->
+      <section class="oil-section" aria-labelledby="oilSectionTitle">
+        <h2 class="section-heading" id="oilSectionTitle">מיכלי שמן</h2>
+        <div class="oil-grid" id="oilTanksGrid">
           <!-- Rendered dynamically by app.js -->
         </div>
       </section>
