@@ -1,10 +1,10 @@
 [
   {
-    "id": "tab_weighing_secure",
+    "id": "tab_weighing_multi_pi",
     "type": "tab",
-    "label": "מערכת שקילה - 4 מיכלים + 2 שמן",
+    "label": "מערכת שקילה - זרימה אחידה לריבוי רסברי",
     "disabled": false,
-    "info": "זרימה מלאה ל-Raspberry Pi עבור 4 מיכלים ממוספרים (1–4) + 2 מיכלי שמן (שמן 1, שמן 2) עד 10 טון, עם חתימה קריפטוגרפית ECDSA P-256."
+    "info": "זרימה אחידה ל-2 עד 3 רסברים: כל רסברי משדר רק את המיכלים שמחוברים אליו ב-Topic נפרד ({prefix}/tank/1..6) עם Retain וחתימת ECDSA P-256 — כך שאין דריסה בין רסברים."
   },
   {
     "id": "broker_weighing_tls",
@@ -37,22 +37,20 @@
   {
     "id": "cmt_step1_keys",
     "type": "comment",
-    "z": "tab_weighing_secure",
-    "name": "שלב 1 (חד-פעמי): לחצו ליצירת מפתח -> העתיקו publicKey מה-Debug -> הדביקו ב-index.html",
-    "info": "המפתח הפרטי נשמר מקומית ב-~/.node-red/tankscale-keys.json (הרשאות 600) ולעולם לא יוצא מה-Raspberry Pi.",
-    "x": 420,
+    "z": "tab_weighing_multi_pi",
+    "name": "שלב 1 (חד-פעמי בכל רסברי): לחצו ליצירת מפתח -> הוסיפו את publicKey אל מערך publicKeys ב-index.html",
+    "info": "ניתן לייצר מפתח נפרד בכל רסברי ולהוסיף את כולם למערך publicKeys ב-index.html, או להעתיק את אותו קובץ ~/.node-red/tankscale-keys.json לכל הרסברים.",
+    "x": 450,
     "y": 40,
     "wires": []
   },
   {
     "id": "inj_generate_keys",
     "type": "inject",
-    "z": "tab_weighing_secure",
+    "z": "tab_weighing_multi_pi",
     "name": "1. יצירת מפתח אבטחה ECDSA (חד-פעמי)",
     "props": [
-      {
-        "p": "payload"
-      }
+      { "p": "payload" }
     ],
     "repeat": "",
     "crontab": "",
@@ -64,17 +62,15 @@
     "x": 200,
     "y": 90,
     "wires": [
-      [
-        "fn_generate_keys"
-      ]
+      ["fn_generate_keys"]
     ]
   },
   {
     "id": "fn_generate_keys",
     "type": "function",
-    "z": "tab_weighing_secure",
+    "z": "tab_weighing_multi_pi",
     "name": "יצירת ושמירת מפתח פרטי ב-Pi",
-    "func": "const keyDir = path.join(os.homedir(), '.node-red');\nconst keyFile = path.join(keyDir, 'tankscale-keys.json');\n\nif (!fs.existsSync(keyDir)) {\n  fs.mkdirSync(keyDir, { recursive: true });\n}\n\nlet keys = null;\nif (fs.existsSync(keyFile) && msg.payload !== 'force') {\n  keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  node.status({ fill: 'blue', shape: 'dot', text: 'מפתח קיים נטען בהצלחה' });\n} else {\n  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', {\n    namedCurve: 'prime256v1',\n    publicKeyEncoding: { type: 'spki', format: 'der' },\n    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }\n  });\n  keys = {\n    algorithm: 'ECDSA-P256-SHA256',\n    createdAt: new Date().toISOString(),\n    publicKeyBase64: publicKey.toString('base64'),\n    privateKeyPem: privateKey\n  };\n  fs.writeFileSync(keyFile, JSON.stringify(keys, null, 2), { mode: 0o600 });\n  node.status({ fill: 'green', shape: 'dot', text: 'מפתח חדש נוצר ונשמר ב-Pi' });\n}\n\nflow.set('ts_private_key', keys.privateKeyPem);\nflow.set('ts_public_key', keys.publicKeyBase64);\n\nmsg.payload = {\n  status: 'העתיקו את publicKey והדביקו ב-window.SYSTEM_CONFIG.publicKey בקובץ index.html',\n  publicKey: keys.publicKeyBase64,\n  privateKeySavedAt: keyFile\n};\nreturn msg;",
+    "func": "const keyDir = path.join(os.homedir(), '.node-red');\nconst keyFile = path.join(keyDir, 'tankscale-keys.json');\n\nif (!fs.existsSync(keyDir)) {\n  fs.mkdirSync(keyDir, { recursive: true });\n}\n\nlet keys = null;\nif (fs.existsSync(keyFile) && msg.payload !== 'force') {\n  keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  node.status({ fill: 'blue', shape: 'dot', text: 'מפתח קיים נטען בהצלחה' });\n} else {\n  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', {\n    namedCurve: 'prime256v1',\n    publicKeyEncoding: { type: 'spki', format: 'der' },\n    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }\n  });\n  keys = {\n    algorithm: 'ECDSA-P256-SHA256',\n    createdAt: new Date().toISOString(),\n    publicKeyBase64: publicKey.toString('base64'),\n    privateKeyPem: privateKey\n  };\n  fs.writeFileSync(keyFile, JSON.stringify(keys, null, 2), { mode: 0o600 });\n  node.status({ fill: 'green', shape: 'dot', text: 'מפתח חדש נוצר ונשמר ב-Pi' });\n}\n\nflow.set('ts_private_key', keys.privateKeyPem);\nflow.set('ts_public_key', keys.publicKeyBase64);\n\nmsg.payload = {\n  status: 'הוסיפו את publicKey לתוך מערך window.SYSTEM_CONFIG.publicKeys בקובץ index.html',\n  publicKey: keys.publicKeyBase64,\n  privateKeySavedAt: keyFile\n};\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -89,15 +85,13 @@
     "x": 500,
     "y": 90,
     "wires": [
-      [
-        "dbg_public_key"
-      ]
+      ["dbg_public_key"]
     ]
   },
   {
     "id": "dbg_public_key",
     "type": "debug",
-    "z": "tab_weighing_secure",
+    "z": "tab_weighing_multi_pi",
     "name": "העתיקו publicKey מכאן",
     "active": true,
     "tosidebar": true,
@@ -112,22 +106,20 @@
   {
     "id": "cmt_step2_config",
     "type": "comment",
-    "z": "tab_weighing_secure",
-    "name": "שלב 2: הגדרות 6 המיכלים (1–4 + שמן 1, שמן 2) עד 10 טון + כיול Tare/Scale",
-    "info": "אם החיישנים מחזירים קילוגרמים (0–10000), שנו scaleFactor ל-0.001 כדי להמיר אוטומטית לטון.",
-    "x": 380,
+    "z": "tab_weighing_multi_pi",
+    "name": "שלב 2: הגדירו ב-ENABLED_TANKS רק את המיכלים שמחוברים לרסברי הזה (או השאירו הכל וחברו רק את החיישנים הרלוונטיים)",
+    "info": "לדוגמה: רסברי 1 -> [1, 2] | רסברי 2 -> [3, 4] | רסברי 3 -> [5, 6].\nהזרימה לעולם לא תשדר מיכל שלא קיבל קריאה בפועל על הרסברי הזה, כך שאין דריסה בין רסברים.",
+    "x": 490,
     "y": 150,
     "wires": []
   },
   {
     "id": "inj_boot_config",
     "type": "inject",
-    "z": "tab_weighing_secure",
+    "z": "tab_weighing_multi_pi",
     "name": "טעינת הגדרות בהפעלה",
     "props": [
-      {
-        "p": "payload"
-      }
+      { "p": "payload" }
     ],
     "repeat": "",
     "crontab": "",
@@ -139,17 +131,15 @@
     "x": 170,
     "y": 200,
     "wires": [
-      [
-        "fn_load_config"
-      ]
+      ["fn_load_config"]
     ]
   },
   {
     "id": "fn_load_config",
     "type": "function",
-    "z": "tab_weighing_secure",
-    "name": "הגדרות 6 המיכלים (ערכו כאן)",
-    "func": "// === שנו ל-Topic Prefix ייחודי (זהה ל-index.html) ===\nconst TOPIC_PREFIX = 'pi/tanks';\n\n// אם החיישן מחזיר ק״ג במקום טון, שנו scaleFactor ל-0.001\nconst cfg = {\n  topicPrefix: TOPIC_PREFIX,\n  tanks: [\n    { id: 1, name: '1',     kind: 'main', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 2, name: '2',     kind: 'main', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 3, name: '3',     kind: 'main', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 4, name: '4',     kind: 'main', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 5, name: 'שמן 1', kind: 'oil',  capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 6, name: 'שמן 2', kind: 'oil',  capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 }\n  ]\n};\n\nflow.set('ts_config', cfg);\n\nif (!flow.get('ts_weights')) {\n  flow.set('ts_weights', { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 });\n}\n\nconst keyFile = path.join(os.homedir(), '.node-red', 'tankscale-keys.json');\nif (fs.existsSync(keyFile)) {\n  const keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  flow.set('ts_private_key', keys.privateKeyPem);\n  flow.set('ts_public_key', keys.publicKeyBase64);\n  node.status({ fill: 'green', shape: 'dot', text: 'הגדרות 6 מיכלים + מפתח נטענו' });\n} else {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'לחצו על שלב 1 ליצירת מפתח' });\n}\n\nreturn { topic: 'publish_now', payload: true };",
+    "z": "tab_weighing_multi_pi",
+    "name": "הגדרות הרסברי והמיכלים (ערכו כאן)",
+    "func": "// === 1. זהה בכל הרסברים וב-index.html ===\nconst TOPIC_PREFIX = 'pi/tanks';\n\n// === 2. אילו מיכלים משויכים לרסברי הזה? ===\n// 1..4 = מיכלים ממוספרים | 5 = שמן 1 | 6 = שמן 2\n// לדוגמה: רסברי 1 -> [1, 2] | רסברי 2 -> [3, 4] | רסברי 3 -> [5, 6]\nconst ENABLED_TANKS = [1, 2, 3, 4, 5, 6];\n\n// === 3. קיבולת וכיול (אם חיישן מחזיר ק״ג במקום טון, שנו scaleFactor ל-0.001) ===\nconst cfg = {\n  topicPrefix: TOPIC_PREFIX,\n  enabledTanks: ENABLED_TANKS,\n  tanks: [\n    { id: 1, name: '1',     kind: 'main', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 2, name: '2',     kind: 'main', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 3, name: '3',     kind: 'main', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 4, name: '4',     kind: 'main', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 5, name: 'שמן 1', kind: 'oil',  capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 6, name: 'שמן 2', kind: 'oil',  capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 }\n  ]\n};\n\nflow.set('ts_config', cfg);\n\n// מאתחל מפת קריאות ריקה — נשדר רק מיכלים שבאמת קיבלו קריאה על הרסברי הזה\nif (!flow.get('ts_known_weights')) {\n  flow.set('ts_known_weights', {});\n}\n\nconst keyFile = path.join(os.homedir(), '.node-red', 'tankscale-keys.json');\nif (fs.existsSync(keyFile)) {\n  const keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  flow.set('ts_private_key', keys.privateKeyPem);\n  flow.set('ts_public_key', keys.publicKeyBase64);\n  node.status({ fill: 'green', shape: 'dot', text: `מוכן · מיכלים פעילים: [${ENABLED_TANKS.join(',')}]` });\n} else {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'לחצו על שלב 1 ליצירת מפתח' });\n}\n\nreturn null;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -160,29 +150,27 @@
       { "var": "path", "module": "path" },
       { "var": "os", "module": "os" }
     ],
-    "x": 490,
+    "x": 500,
     "y": 200,
     "wires": [
-      [
-        "fn_sign_and_publish"
-      ]
+      []
     ]
   },
   {
     "id": "cmt_step3_sensors",
     "type": "comment",
-    "z": "tab_weighing_secure",
-    "name": "שלב 3: חברו את 6 החיישנים (tank1..tank4, oil1, oil2) לצומת הקליטה",
-    "info": "מזהי Topic נתמכים: tank1..tank6, oil1 (=מיכל 5), oil2 (=מיכל 6), או msg.tankId = 1..6.",
-    "x": 350,
+    "z": "tab_weighing_multi_pi",
+    "name": "שלב 3: השאירו/חברו בכל רסברי רק את החיישנים הרלוונטיים לו (tank1..tank4, oil1, oil2)",
+    "info": "מזהי Topic נתמכים: tank1..tank6, oil1 (=מיכל 5), oil2 (=מיכל 6), או msg.tankId = 1..6.\nכל חיישן משדר רק ל-Topic של אותו מיכל ({prefix}/tank/{id}) בלי להשפיע על מיכלים אחרים.",
+    "x": 400,
     "y": 265,
     "wires": []
   },
   {
     "id": "inj_tank1_test",
     "type": "inject",
-    "z": "tab_weighing_secure",
-    "name": "מיכל 1 (7.42 טון)",
+    "z": "tab_weighing_multi_pi",
+    "name": "מיכל 1 (בדיקה: 7.42 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -190,7 +178,7 @@
     "topic": "tank1",
     "payload": "7.42",
     "payloadType": "num",
-    "x": 150,
+    "x": 160,
     "y": 315,
     "wires": [
       ["fn_ingest_sensor"]
@@ -199,8 +187,8 @@
   {
     "id": "inj_tank2_test",
     "type": "inject",
-    "z": "tab_weighing_secure",
-    "name": "מיכל 2 (5.18 טון)",
+    "z": "tab_weighing_multi_pi",
+    "name": "מיכל 2 (בדיקה: 5.18 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -208,7 +196,7 @@
     "topic": "tank2",
     "payload": "5.18",
     "payloadType": "num",
-    "x": 150,
+    "x": 160,
     "y": 360,
     "wires": [
       ["fn_ingest_sensor"]
@@ -217,8 +205,8 @@
   {
     "id": "inj_tank3_test",
     "type": "inject",
-    "z": "tab_weighing_secure",
-    "name": "מיכל 3 (8.85 טון)",
+    "z": "tab_weighing_multi_pi",
+    "name": "מיכל 3 (בדיקה: 8.85 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -226,7 +214,7 @@
     "topic": "tank3",
     "payload": "8.85",
     "payloadType": "num",
-    "x": 150,
+    "x": 160,
     "y": 405,
     "wires": [
       ["fn_ingest_sensor"]
@@ -235,8 +223,8 @@
   {
     "id": "inj_tank4_test",
     "type": "inject",
-    "z": "tab_weighing_secure",
-    "name": "מיכל 4 (1.54 טון)",
+    "z": "tab_weighing_multi_pi",
+    "name": "מיכל 4 (בדיקה: 1.54 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -244,7 +232,7 @@
     "topic": "tank4",
     "payload": "1.54",
     "payloadType": "num",
-    "x": 150,
+    "x": 160,
     "y": 450,
     "wires": [
       ["fn_ingest_sensor"]
@@ -253,8 +241,8 @@
   {
     "id": "inj_oil1_test",
     "type": "inject",
-    "z": "tab_weighing_secure",
-    "name": "שמן 1 (6.30 טון)",
+    "z": "tab_weighing_multi_pi",
+    "name": "שמן 1 (בדיקה: 6.30 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -262,7 +250,7 @@
     "topic": "oil1",
     "payload": "6.30",
     "payloadType": "num",
-    "x": 150,
+    "x": 160,
     "y": 495,
     "wires": [
       ["fn_ingest_sensor"]
@@ -271,8 +259,8 @@
   {
     "id": "inj_oil2_test",
     "type": "inject",
-    "z": "tab_weighing_secure",
-    "name": "שמן 2 (4.75 טון)",
+    "z": "tab_weighing_multi_pi",
+    "name": "שמן 2 (בדיקה: 4.75 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -280,7 +268,7 @@
     "topic": "oil2",
     "payload": "4.75",
     "payloadType": "num",
-    "x": 150,
+    "x": 160,
     "y": 540,
     "wires": [
       ["fn_ingest_sensor"]
@@ -289,28 +277,26 @@
   {
     "id": "fn_ingest_sensor",
     "type": "function",
-    "z": "tab_weighing_secure",
-    "name": "קליטת 6 חיישנים + כיול",
-    "func": "const cfg = flow.get('ts_config');\nif (!cfg) {\n  node.warn('הגדרות המערכת עדיין לא נטענו');\n  return null;\n}\n\nconst weights = flow.get('ts_weights') || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };\n\n// זיהוי מספר מיכל מתוך msg.tankId או msg.topic (tank1..tank6 / oil1 / oil2)\nlet tankId = Number(msg.tankId);\nif (!tankId && typeof msg.topic === 'string') {\n  const oilMatch = msg.topic.match(/oil([1-2])$/i);\n  if (oilMatch) {\n    tankId = 4 + Number(oilMatch[1]);\n  } else {\n    const numMatch = msg.topic.match(/([1-6])$/);\n    if (numMatch) tankId = Number(numMatch[1]);\n  }\n}\n\nif (tankId < 1 || tankId > 6) {\n  node.warn('יש להגדיר msg.topic = tank1..tank4 / oil1 / oil2 או msg.tankId = 1..6');\n  return null;\n}\n\nconst tankCfg = cfg.tanks.find(t => t.id === tankId);\nconst rawVal = typeof msg.payload === 'object' && msg.payload !== null\n  ? Number(msg.payload.weight)\n  : Number(msg.payload);\n\nif (!Number.isFinite(rawVal)) {\n  node.warn(`ערך משקל לא תקין למיכל ${tankId}: ${msg.payload}`);\n  return null;\n}\n\nconst calibrated = Math.max(0, (rawVal - (tankCfg.tareOffset || 0)) * (tankCfg.scaleFactor || 1));\nweights[tankId] = Number(calibrated.toFixed(2));\nflow.set('ts_weights', weights);\n\nnode.status({\n  fill: 'blue',\n  shape: 'dot',\n  text: `1:${weights[1]} | 2:${weights[2]} | 3:${weights[3]} | 4:${weights[4]} | שמן:${weights[5]},${weights[6]}`\n});\n\nreturn { topic: 'publish_now', payload: true };",
+    "z": "tab_weighing_multi_pi",
+    "name": "קליטת חיישן + כיול (למיכלים של רסברי זה בלבד)",
+    "func": "const cfg = flow.get('ts_config');\nif (!cfg) {\n  node.warn('הגדרות המערכת עדיין לא נטענו');\n  return null;\n}\n\nlet tankId = Number(msg.tankId);\nif (!tankId && typeof msg.topic === 'string') {\n  const oilMatch = msg.topic.match(/oil([1-2])$/i);\n  if (oilMatch) {\n    tankId = 4 + Number(oilMatch[1]);\n  } else {\n    const numMatch = msg.topic.match(/([1-6])$/);\n    if (numMatch) tankId = Number(numMatch[1]);\n  }\n}\n\nif (tankId < 1 || tankId > 6) {\n  node.warn('יש להגדיר msg.topic = tank1..tank4 / oil1 / oil2 או msg.tankId = 1..6');\n  return null;\n}\n\n// מונע מרסברי לשדר מיכל שלא משויך אליו ב-ENABLED_TANKS\nif (Array.isArray(cfg.enabledTanks) && !cfg.enabledTanks.includes(tankId)) {\n  return null;\n}\n\nconst tankCfg = cfg.tanks.find(t => t.id === tankId);\nconst rawVal = typeof msg.payload === 'object' && msg.payload !== null\n  ? Number(msg.payload.weight)\n  : Number(msg.payload);\n\nif (!Number.isFinite(rawVal)) {\n  node.warn(`ערך משקל לא תקין למיכל ${tankId}: ${msg.payload}`);\n  return null;\n}\n\nconst calibrated = Math.max(0, (rawVal - (tankCfg.tareOffset || 0)) * (tankCfg.scaleFactor || 1));\nconst rounded = Number(calibrated.toFixed(2));\n\nconst known = flow.get('ts_known_weights') || {};\nknown[tankId] = rounded;\nflow.set('ts_known_weights', known);\n\nconst summary = Object.keys(known)\n  .map(Number)\n  .sort((a, b) => a - b)\n  .map(id => `${id <= 4 ? id : 'שמן' + (id - 4)}:${known[id]}`)\n  .join(' | ');\n\nnode.status({ fill: 'blue', shape: 'dot', text: summary });\n\nreturn { topic: 'publish_tank', tankId, payload: rounded };",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 490,
+    "x": 510,
     "y": 425,
     "wires": [
-      [
-        "fn_sign_and_publish"
-      ]
+      ["fn_sign_and_publish"]
     ]
   },
   {
     "id": "inj_heartbeat_15s",
     "type": "inject",
-    "z": "tab_weighing_secure",
-    "name": "סנכרון תקופתי כל 15 שניות",
+    "z": "tab_weighing_multi_pi",
+    "name": "סנכרון תקופתי (רק למיכלים שנקלטו ב-Pi זה)",
     "props": [
       { "p": "payload" }
     ],
@@ -321,42 +307,42 @@
     "topic": "heartbeat",
     "payload": "true",
     "payloadType": "bool",
-    "x": 180,
+    "x": 200,
     "y": 615,
     "wires": [
       ["fn_sign_and_publish"]
     ]
   },
   {
-    "id": "inj_sim_all6",
+    "id": "inj_sim_enabled",
     "type": "inject",
-    "z": "tab_weighing_secure",
-    "name": "בדיקת שידור לכל 6 המיכלים יחד",
+    "z": "tab_weighing_multi_pi",
+    "name": "בדיקת שידור למיכלים הפעילים ב-Pi זה",
     "props": [
       { "p": "payload" }
     ],
-    "topic": "simulate_all",
+    "topic": "simulate_enabled",
     "payload": "true",
     "payloadType": "bool",
     "x": 190,
     "y": 665,
     "wires": [
-      ["fn_simulate_all6"]
+      ["fn_simulate_enabled"]
     ]
   },
   {
-    "id": "fn_simulate_all6",
+    "id": "fn_simulate_enabled",
     "type": "function",
-    "z": "tab_weighing_secure",
-    "name": "עדכון דמה ל-6 מיכלים (0–10 טון)",
-    "func": "const weights = {\n  1: Number((6.8 + Math.random() * 1.4).toFixed(2)),\n  2: Number((4.5 + Math.random() * 1.2).toFixed(2)),\n  3: Number((8.1 + Math.random() * 0.9).toFixed(2)),\n  4: Number((1.2 + Math.random() * 0.7).toFixed(2)),\n  5: Number((5.8 + Math.random() * 1.1).toFixed(2)),\n  6: Number((3.9 + Math.random() * 1.0).toFixed(2))\n};\nflow.set('ts_weights', weights);\nnode.status({ fill: 'green', shape: 'ring', text: 'נשלחו קריאות בדיקה ל-6 מיכלים' });\nreturn { topic: 'publish_now', payload: true };",
+    "z": "tab_weighing_multi_pi",
+    "name": "עדכון דמה רק למיכלים של רסברי זה",
+    "func": "const cfg = flow.get('ts_config');\nif (!cfg) return null;\n\nconst sampleRanges = {\n  1: [6.8, 1.4],\n  2: [4.5, 1.2],\n  3: [8.1, 0.9],\n  4: [1.2, 0.7],\n  5: [5.8, 1.1],\n  6: [3.9, 1.0]\n};\n\nconst known = flow.get('ts_known_weights') || {};\nconst enabled = Array.isArray(cfg.enabledTanks) ? cfg.enabledTanks : [1, 2, 3, 4, 5, 6];\n\nfor (const id of enabled) {\n  const [base, span] = sampleRanges[id] || [5, 1];\n  known[id] = Number((base + Math.random() * span).toFixed(2));\n}\nflow.set('ts_known_weights', known);\n\nnode.status({ fill: 'green', shape: 'ring', text: `בדיקה למיכלים [${enabled.join(',')}]` });\nreturn { topic: 'heartbeat', payload: true };",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
     "initialize": "",
     "finalize": "",
     "libs": [],
-    "x": 490,
+    "x": 500,
     "y": 665,
     "wires": [
       ["fn_sign_and_publish"]
@@ -365,9 +351,9 @@
   {
     "id": "fn_sign_and_publish",
     "type": "function",
-    "z": "tab_weighing_secure",
-    "name": "הרכבת JSON + חתימת ECDSA P-256",
-    "func": "const cfg = flow.get('ts_config');\nconst weights = flow.get('ts_weights') || { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0, 6: 0 };\nconst privateKeyPem = flow.get('ts_private_key');\n\nif (!cfg) {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'ממתין לטעינת הגדרות' });\n  return null;\n}\n\nif (!privateKeyPem) {\n  node.status({ fill: 'red', shape: 'ring', text: 'חסר מפתח! לחצו על שלב 1' });\n  node.warn('לא נמצא מפתח ECDSA. לחצו פעם אחת על צומת \"1. יצירת מפתח אבטחה ECDSA\"');\n  return null;\n}\n\nconst prevSeq = flow.get('ts_seq') || 0;\nconst seq = Math.max(Date.now(), prevSeq + 1);\nflow.set('ts_seq', seq);\n\nconst payloadObj = {\n  v: 1,\n  seq,\n  timestamp: new Date().toISOString(),\n  tanks: cfg.tanks.map(t => ({\n    id: t.id,\n    name: t.name,\n    kind: t.kind,\n    weight: Number((weights[t.id] ?? 0).toFixed(2)),\n    capacity: t.capacity,\n    unit: t.unit,\n    lowPct: t.lowPct,\n    highPct: t.highPct\n  }))\n};\n\nconst canonicalData = JSON.stringify(payloadObj);\n\nconst signature = crypto.sign('sha256', Buffer.from(canonicalData, 'utf8'), {\n  key: privateKeyPem,\n  dsaEncoding: 'ieee-p1363'\n}).toString('base64');\n\nconst nowStr = new Date().toLocaleTimeString('he-IL', { hour12: false });\nnode.status({ fill: 'green', shape: 'dot', text: `חתום ונשלח ${nowStr}` });\n\nmsg.topic = `${cfg.topicPrefix}/weights`;\nmsg.qos = 1;\nmsg.retain = true;\nmsg.payload = {\n  data: canonicalData,\n  sig: signature\n};\n\nreturn msg;",
+    "z": "tab_weighing_multi_pi",
+    "name": "חתימת ECDSA ופרסום נפרד לכל מיכל",
+    "func": "const cfg = flow.get('ts_config');\nconst known = flow.get('ts_known_weights') || {};\nconst privateKeyPem = flow.get('ts_private_key');\n\nif (!cfg) {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'ממתין לטעינת הגדרות' });\n  return null;\n}\n\nif (!privateKeyPem) {\n  node.status({ fill: 'red', shape: 'ring', text: 'חסר מפתח! לחצו על שלב 1' });\n  node.warn('לא נמצא מפתח ECDSA. לחצו פעם אחת על צומת \"1. יצירת מפתח אבטחה ECDSA\"');\n  return null;\n}\n\nconst enabledSet = new Set(Array.isArray(cfg.enabledTanks) ? cfg.enabledTanks : [1, 2, 3, 4, 5, 6]);\n\n// קובע אילו מיכלים לשדר כעת: מיכל בודד שהתעדכן, או כל המיכלים שקיבלו קריאה ב-Pi זה (Heartbeat)\nlet targetIds = [];\nif (typeof msg.tankId === 'number' && enabledSet.has(msg.tankId) && typeof known[msg.tankId] === 'number') {\n  targetIds = [msg.tankId];\n} else {\n  targetIds = Object.keys(known)\n    .map(Number)\n    .filter(id => enabledSet.has(id) && typeof known[id] === 'number')\n    .sort((a, b) => a - b);\n}\n\nif (targetIds.length === 0) {\n  return null;\n}\n\nconst seqMap = flow.get('ts_seq_map') || {};\nconst outMsgs = [];\n\nfor (const id of targetIds) {\n  const tankCfg = cfg.tanks.find(t => t.id === id);\n  if (!tankCfg) continue;\n\n  const seq = Math.max(Date.now(), (seqMap[id] || 0) + 1);\n  seqMap[id] = seq;\n\n  const payloadObj = {\n    v: 2,\n    id: tankCfg.id,\n    seq,\n    weight: Number(known[id].toFixed(2)),\n    capacity: tankCfg.capacity,\n    unit: tankCfg.unit,\n    lowPct: tankCfg.lowPct,\n    highPct: tankCfg.highPct,\n    timestamp: new Date().toISOString()\n  };\n\n  const canonicalData = JSON.stringify(payloadObj);\n  const signature = crypto.sign('sha256', Buffer.from(canonicalData, 'utf8'), {\n    key: privateKeyPem,\n    dsaEncoding: 'ieee-p1363'\n  }).toString('base64');\n\n  outMsgs.push({\n    topic: `${cfg.topicPrefix}/tank/${tankCfg.id}`,\n    qos: 1,\n    retain: true,\n    payload: {\n      data: canonicalData,\n      sig: signature\n    }\n  });\n}\n\nflow.set('ts_seq_map', seqMap);\n\nconst nowStr = new Date().toLocaleTimeString('he-IL', { hour12: false });\nnode.status({ fill: 'green', shape: 'dot', text: `נשלחו [${targetIds.join(',')}] · ${nowStr}` });\n\nreturn [outMsgs];",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -376,7 +362,7 @@
     "libs": [
       { "var": "crypto", "module": "crypto" }
     ],
-    "x": 820,
+    "x": 850,
     "y": 425,
     "wires": [
       [
@@ -388,30 +374,30 @@
   {
     "id": "mqtt_out_signed",
     "type": "mqtt out",
-    "z": "tab_weighing_secure",
-    "name": "פרסום מאובטח (Retain)",
+    "z": "tab_weighing_multi_pi",
+    "name": "פרסום מאובטח לכל מיכל בנפרד (Retain)",
     "topic": "",
     "qos": "1",
     "retain": "true",
     "respTopic": "",
     "contentType": "application/json",
     "broker": "broker_weighing_tls",
-    "x": 1120,
+    "x": 1170,
     "y": 395,
     "wires": []
   },
   {
     "id": "dbg_published_envelope",
     "type": "debug",
-    "z": "tab_weighing_secure",
+    "z": "tab_weighing_multi_pi",
     "name": "יומן הודעות חתומות",
     "active": false,
     "tosidebar": true,
     "console": false,
     "tostatus": false,
-    "complete": "payload",
-    "targetType": "msg",
-    "x": 1110,
+    "complete": "true",
+    "targetType": "full",
+    "x": 1120,
     "y": 455,
     "wires": []
   }

@@ -31,8 +31,13 @@
       // מזהה הערוץ (Topic Prefix) — זהה לזה שמוגדר ב-Node-RED
       topicPrefix: "pi/tanks",
 
-      // מפתח ציבורי (ECDSA P-256) מה-Raspberry Pi למניעת נתונים שקריים
-      publicKey: "",
+      // מפתחות ציבוריים מורשים (ECDSA P-256) — ניתן לשים מפתח אחד לכל רסברי (2-3 רסברים) או מפתח משותף אחד
+      // דוגמה:
+      // publicKeys: [
+      //   "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE... (Pi 1)",
+      //   "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE... (Pi 2)"
+      // ],
+      publicKeys: [],
 
       // אופציונלי — פרטי קריאה בלבד (ל-Broker פרטי כגון HiveMQ Cloud)
       username: "",

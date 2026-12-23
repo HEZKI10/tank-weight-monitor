@@ -1,6 +1,6 @@
 /* ==========================================================================
-   מערכת שקילה — 4 Numbered Tanks + 2 Oil Tanks (Latest Reading Only)
-   MQTT over WSS + ECDSA P-256 Verification + Accessibility & Dark Mode
+   מערכת שקילה — Multi-Raspberry Pi Live 6-Tank Weight Monitor
+   Per-Tank Retained MQTT over WSS + Multi-Key ECDSA P-256 Verification
    ========================================================================== */
 
 (() => {
@@ -13,6 +13,7 @@
     brokerUrl: "wss://broker.emqx.io:8084/mqtt",
     topicPrefix: "pi/tanks",
     publicKey: "",
+    publicKeys: [],
     username: "",
     password: "",
     siteTitle: "מערכת שקילה",
@@ -41,12 +42,24 @@
 
   function loadHtmlConfig() {
     const raw = (typeof window.SYSTEM_CONFIG === "object" && window.SYSTEM_CONFIG) || {};
+    const keyList = [];
+    if (Array.isArray(raw.publicKeys)) {
+      raw.publicKeys.forEach((k) => {
+        const clean = sanitizePublicKey(k);
+        if (clean && !keyList.includes(clean)) keyList.push(clean);
+      });
+    }
+    if (raw.publicKey) {
+      const clean = sanitizePublicKey(raw.publicKey);
+      if (clean && !keyList.includes(clean)) keyList.push(clean);
+    }
+
     return {
       ...FALLBACK_CONFIG,
       ...raw,
       brokerUrl: String(raw.brokerUrl || FALLBACK_CONFIG.brokerUrl).trim(),
       topicPrefix: sanitizePrefix(raw.topicPrefix || FALLBACK_CONFIG.topicPrefix),
-      publicKey: sanitizePublicKey(raw.publicKey || ""),
+      publicKeys: keyList,
       username: String(raw.username || "").trim(),
       password: String(raw.password || ""),
       tanks: FALLBACK_CONFIG.tanks.map((def, i) => ({
@@ -59,12 +72,12 @@
 
   const config = loadHtmlConfig();
 
-  // Runtime state (latest reading only — no history)
+  // Runtime state (latest reading only — independent per tank for multi-Pi)
   let mqttClient = null;
   let lastGlobalTimestamp = null;
-  let importedVerifyKey = null;
-  let lastVerifiedSeq = -1;
-  let lastVerifiedTsMs = 0;
+  let importedVerifyKeys = [];
+  let hasConfiguredKeys = config.publicKeys.length > 0;
+  const replayGuardByScope = new Map(); // scope ("tank:1".."tank:6" or "all") -> { seq, tsMs }
 
   const tankStates = config.tanks.map((t) => ({
     id: t.id,
@@ -100,35 +113,37 @@
   };
 
   /* ------------------------------------------------------------------------
-     ECDSA P-256 Cryptographic Verification (Web Crypto API)
+     Multi-Pi ECDSA P-256 Cryptographic Verification (Web Crypto API)
      ------------------------------------------------------------------------ */
-  async function loadVerifyKey(base64Spki) {
-    importedVerifyKey = null;
-    lastVerifiedSeq = -1;
-    lastVerifiedTsMs = 0;
+  async function loadVerifyKeys(base64SpkiList) {
+    importedVerifyKeys = [];
+    replayGuardByScope.clear();
+    hasConfiguredKeys = base64SpkiList.length > 0;
 
-    const clean = sanitizePublicKey(base64Spki);
-    if (!clean) return false;
+    if (!hasConfiguredKeys) return true;
     if (!window.crypto || !window.crypto.subtle) return false;
 
-    try {
-      const derBytes = base64ToUint8Array(clean);
-      importedVerifyKey = await window.crypto.subtle.importKey(
-        "spki",
-        derBytes,
-        { name: "ECDSA", namedCurve: "P-256" },
-        false,
-        ["verify"]
-      );
-      return true;
-    } catch {
-      importedVerifyKey = null;
-      return false;
+    for (const keyB64 of base64SpkiList) {
+      try {
+        const derBytes = base64ToUint8Array(keyB64);
+        const cryptoKey = await window.crypto.subtle.importKey(
+          "spki",
+          derBytes,
+          { name: "ECDSA", namedCurve: "P-256" },
+          false,
+          ["verify"]
+        );
+        importedVerifyKeys.push(cryptoKey);
+      } catch {
+        // Ignore individual malformed key; fail below if none imported
+      }
     }
+
+    return importedVerifyKeys.length > 0;
   }
 
-  async function verifySignedEnvelope(rawEnvelope) {
-    if (!importedVerifyKey) return { ok: false };
+  async function verifySignedEnvelope(rawEnvelope, scopeKey, expectedTankId = null) {
+    if (importedVerifyKeys.length === 0) return { ok: false };
     if (
       !rawEnvelope ||
       typeof rawEnvelope.data !== "string" ||
@@ -140,31 +155,49 @@
     try {
       const sigBytes = base64ToUint8Array(rawEnvelope.sig);
       const dataBytes = new TextEncoder().encode(rawEnvelope.data);
-      const isValid = await window.crypto.subtle.verify(
-        { name: "ECDSA", hash: "SHA-256" },
-        importedVerifyKey,
-        sigBytes,
-        dataBytes
-      );
+
+      // Verify against any authorized Raspberry Pi public key
+      let isValid = false;
+      for (const pubKey of importedVerifyKeys) {
+        if (
+          await window.crypto.subtle.verify(
+            { name: "ECDSA", hash: "SHA-256" },
+            pubKey,
+            sigBytes,
+            dataBytes
+          )
+        ) {
+          isValid = true;
+          break;
+        }
+      }
       if (!isValid) return { ok: false };
 
       const payload = JSON.parse(rawEnvelope.data);
 
-      // Replay protection
-      const seqNum = typeof payload.seq === "number" ? payload.seq : null;
-      const tsMs = payload.timestamp ? Date.parse(payload.timestamp) : NaN;
-
-      if (Number.isFinite(tsMs) && lastVerifiedTsMs > 0) {
-        if (tsMs < lastVerifiedTsMs - 2000) return { ok: false };
-        if (tsMs === lastVerifiedTsMs && seqNum !== null && seqNum <= lastVerifiedSeq) {
-          return { ok: false };
-        }
-      } else if (seqNum !== null && lastVerifiedSeq >= 0 && seqNum < lastVerifiedSeq) {
+      // Cross-tank substitution protection: signed payload tank id must match MQTT topic tank id
+      if (expectedTankId !== null && Number(payload.id) !== expectedTankId) {
         return { ok: false };
       }
 
-      if (Number.isFinite(tsMs)) lastVerifiedTsMs = tsMs;
-      if (seqNum !== null) lastVerifiedSeq = seqNum;
+      // Independent per-tank replay protection so multiple Pis never conflict
+      const guard = replayGuardByScope.get(scopeKey) || { seq: -1, tsMs: 0 };
+      const seqNum = typeof payload.seq === "number" ? payload.seq : null;
+      const tsMs = payload.timestamp ? Date.parse(payload.timestamp) : NaN;
+
+      if (Number.isFinite(tsMs) && guard.tsMs > 0) {
+        if (tsMs < guard.tsMs - 2000) return { ok: false };
+        if (tsMs === guard.tsMs && seqNum !== null && seqNum <= guard.seq) {
+          return { ok: false };
+        }
+      } else if (seqNum !== null && guard.seq >= 0 && seqNum < guard.seq) {
+        return { ok: false };
+      }
+
+      replayGuardByScope.set(scopeKey, {
+        seq: seqNum !== null ? seqNum : guard.seq,
+        tsMs: Number.isFinite(tsMs) ? tsMs : guard.tsMs,
+      });
 
       return { ok: true, payload };
     } catch {
@@ -507,7 +540,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     Applying Incoming Measurements (Latest Value Only)
+     Applying Incoming Measurements (Per-Tank or Combined Payload)
      ------------------------------------------------------------------------ */
   function applyFullPayload(payload) {
     if (!payload || typeof payload !== "object") return;
@@ -525,6 +558,18 @@
             timestamp: ts,
           });
         }
+      });
+      return;
+    }
+
+    // Single-tank payload object: { id: 1..6, weight: 7.42, capacity: 10, unit: "טון", ... }
+    if (typeof payload.id === "number" && typeof payload.weight !== "undefined") {
+      applyTankReading(payload.id - 1, payload.weight, {
+        capacity: payload.capacity,
+        unit: payload.unit,
+        lowPct: payload.lowPct,
+        highPct: payload.highPct,
+        timestamp: ts,
       });
       return;
     }
@@ -555,14 +600,17 @@
     st.updatedAt = meta.timestamp ? new Date(meta.timestamp) : new Date();
     st.receivedLive = true;
 
-    lastGlobalTimestamp = st.updatedAt;
+    if (!lastGlobalTimestamp || st.updatedAt > lastGlobalTimestamp) {
+      lastGlobalTimestamp = st.updatedAt;
+    }
+
     hideNotice();
     updateTankCard(tankIndex, true);
     updateSummary();
   }
 
   /* ------------------------------------------------------------------------
-     Live Connection (MQTT over WSS)
+     Live Connection (MQTT over WSS — Per-Tank Topics for Multi-Pi)
      ------------------------------------------------------------------------ */
   function connectMqtt() {
     disconnectMqtt();
@@ -573,7 +621,7 @@
       return;
     }
 
-    if (config.publicKey && !importedVerifyKey) {
+    if (hasConfiguredKeys && importedVerifyKeys.length === 0) {
       setConnectionBadge("error", "שגיאת מערכת");
       showNotice("מפתח האימות של המערכת אינו תקין.");
       return;
@@ -605,10 +653,14 @@
       hideNotice();
       if (el.footerStatusText) el.footerStatusText.textContent = "מחובר לשידור חי";
 
+      // Primary multi-Pi per-tank retained topics: {prefix}/tank/1 .. {prefix}/tank/6
+      // Plus backwards-compatible {prefix}/weights
+      const perTankTopics = [1, 2, 3, 4, 5, 6].map((n) => `${config.topicPrefix}/tank/${n}`);
       const combinedTopic = `${config.topicPrefix}/weights`;
-      const topics = importedVerifyKey
-        ? [combinedTopic]
+      const topics = hasConfiguredKeys
+        ? [...perTankTopics, combinedTopic]
         : [
+            ...perTankTopics,
             combinedTopic,
             ...[1, 2, 3, 4, 5, 6].map((n) => `${config.topicPrefix}/${n}`),
             `${config.topicPrefix}/oil1`,
@@ -654,10 +706,18 @@
     }
   }
 
+  function parsePerTankTopicId(topic) {
+    const prefix = `${config.topicPrefix}/tank/`;
+    if (!topic.startsWith(prefix)) return null;
+    const id = Number(topic.slice(prefix.length));
+    return Number.isInteger(id) && id >= 1 && id <= 6 ? id : null;
+  }
+
   async function handleMqttMessage(topic, rawText) {
     const trimmed = rawText.trim();
     if (!trimmed) return;
 
+    const perTankId = parsePerTankTopicId(topic);
     const combinedTopic = `${config.topicPrefix}/weights`;
     let parsed = null;
     try {
@@ -666,15 +726,47 @@
       parsed = null;
     }
 
-    if (importedVerifyKey) {
-      if (topic !== combinedTopic || !parsed || typeof parsed !== "object") {
+    // STRICT MULTI-PI CRYPTO VERIFICATION when publicKeys are configured
+    if (hasConfiguredKeys) {
+      if (!parsed || typeof parsed !== "object") return;
+
+      if (perTankId !== null) {
+        const result = await verifySignedEnvelope(parsed, `tank:${perTankId}`, perTankId);
+        if (!result.ok) return;
+        applyFullPayload(result.payload);
         return;
       }
-      const result = await verifySignedEnvelope(parsed);
-      if (!result.ok) {
-        return;
+
+      if (topic === combinedTopic) {
+        const result = await verifySignedEnvelope(parsed, "all", null);
+        if (!result.ok) return;
+        applyFullPayload(result.payload);
       }
-      applyFullPayload(result.payload);
+      return;
+    }
+
+    // Unsecured mode (only when publicKeys is empty)
+    if (perTankId !== null) {
+      if (parsed && typeof parsed === "object") {
+        if (typeof parsed.data === "string" && typeof parsed.sig === "string") {
+          try {
+            const inner = JSON.parse(parsed.data);
+            if (Number(inner.id) === perTankId) applyFullPayload(inner);
+          } catch {
+            // ignore
+          }
+        } else if (typeof parsed.weight !== "undefined") {
+          applyTankReading(perTankId - 1, parsed.weight, {
+            capacity: parsed.capacity,
+            unit: parsed.unit,
+            lowPct: parsed.lowPct,
+            highPct: parsed.highPct,
+            timestamp: parsed.timestamp,
+          });
+        }
+      } else {
+        applyTankReading(perTankId - 1, Number(trimmed));
+      }
       return;
     }
 
@@ -683,7 +775,7 @@
         try {
           applyFullPayload(JSON.parse(parsed.data));
         } catch {
-          // ignore malformed
+          // ignore
         }
       } else {
         applyFullPayload(parsed);
@@ -694,7 +786,7 @@
     let idx = -1;
     const oilMatch = topic.match(/\/oil([1-2])$/i);
     if (oilMatch) {
-      idx = 3 + Number(oilMatch[1]); // oil1 -> 4 (id 5), oil2 -> 5 (id 6)
+      idx = 3 + Number(oilMatch[1]);
     } else {
       const numMatch = topic.match(/\/([1-6])$/);
       if (numMatch) idx = Number(numMatch[1]) - 1;
@@ -839,7 +931,7 @@
       document.title = config.siteTitle;
     }
 
-    await loadVerifyKey(config.publicKey);
+    await loadVerifyKeys(config.publicKeys);
     createTankCards();
     updateSummary();
     bindEvents();
