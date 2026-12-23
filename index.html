@@ -20,6 +20,41 @@
     rel="stylesheet"
   />
   <link rel="stylesheet" href="styles.css" />
+  <script>
+    /* ======================================================================
+       הגדרות המערכת — ערכו כאן את כל ההגדרות בקובץ ה-HTML
+       ====================================================================== */
+    window.TANKSCALE_CONFIG = {
+      // כתובת שרת ה-MQTT (WebSockets מאובטח - WSS)
+      brokerUrl: "wss://broker.emqx.io:8084/mqtt",
+
+      // מזהה הערוץ (Topic Prefix) — חייב להיות זהה לזה שמוגדר ב-Node-RED
+      topicPrefix: "pi/tanks",
+
+      // מפתח ציבורי (ECDSA P-256) מה-Raspberry Pi — מונע דחיפת נתונים שקריים
+      // השאירו ריק רק אם אינכם משתמשים בחתימה, או הדביקו את ה-publicKey מ-Node-RED
+      publicKey: "",
+
+      // אופציונלי — פרטי התחברות לקריאה בלבד (למשל HiveMQ Cloud)
+      username: "",
+      password: "",
+
+      // האם להציג את כפתור גלגל השיניים (הגדרות) באתר (שנו ל-false לנעילה מלאה)
+      showSettingsButton: true,
+
+      // כותרות ברירת מחדל (ניתן לעדכן גם מרחוק מ-Node-RED)
+      siteTitle: "ניטור משקל 4 מיכלים",
+      siteSubtitle: "תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בזמן אמת.",
+
+      // הגדרות ברירת מחדל ל-4 המיכלים (מתעדכנות אוטומטית כשמגיע שידור מ-Node-RED)
+      tanks: [
+        { id: 1, name: "מיכל 1 — ראשי",   capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
+        { id: 2, name: "מיכל 2 — עתודה",  capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
+        { id: 3, name: "מיכל 3 — תערובת", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
+        { id: 4, name: "מיכל 4 — אספקה",  capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 }
+      ]
+    };
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" defer></script>
   <script src="app.js" defer></script>
 </head>

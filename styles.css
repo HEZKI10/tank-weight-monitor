@@ -222,7 +222,9 @@ code {
 }
 
 .security-badge[hidden],
-.tank-delta[hidden] {
+.tank-delta[hidden],
+.icon-btn[hidden],
+.btn-ghost[hidden] {
   display: none;
 }
 

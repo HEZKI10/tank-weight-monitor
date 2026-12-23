@@ -10,12 +10,15 @@
   const THEME_KEY = "tankscale_theme_v1";
   const MAX_HISTORY_POINTS = 24;
 
-  const DEFAULT_CONFIG = {
+  const FALLBACK_CONFIG = {
     brokerUrl: "wss://broker.emqx.io:8084/mqtt",
     topicPrefix: "pi/tanks",
     publicKey: "",
     username: "",
     password: "",
+    showSettingsButton: true,
+    siteTitle: "ניטור משקל 4 מיכלים",
+    siteSubtitle: "תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בזמן אמת.",
     tanks: [
       { id: 1, name: "מיכל 1 — ראשי", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
       { id: 2, name: "מיכל 2 — עתודה", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
@@ -23,6 +26,28 @@
       { id: 4, name: "מיכל 4 — אספקה", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
     ],
   };
+
+  function buildHtmlConfig() {
+    const raw = (typeof window.TANKSCALE_CONFIG === "object" && window.TANKSCALE_CONFIG) || {};
+    return {
+      ...FALLBACK_CONFIG,
+      ...raw,
+      brokerUrl: String(raw.brokerUrl || FALLBACK_CONFIG.brokerUrl).trim(),
+      topicPrefix: sanitizePrefix(raw.topicPrefix || FALLBACK_CONFIG.topicPrefix),
+      publicKey: sanitizePublicKey(raw.publicKey || ""),
+      username: String(raw.username || "").trim(),
+      password: String(raw.password || ""),
+      showSettingsButton: raw.showSettingsButton !== false,
+      tanks: FALLBACK_CONFIG.tanks.map((def, i) => ({
+        ...def,
+        ...(Array.isArray(raw.tanks) && raw.tanks[i] ? raw.tanks[i] : {}),
+        id: i + 1,
+      })),
+    };
+  }
+
+  const HTML_CONFIG = buildHtmlConfig();
+  const HTML_CONFIG_FINGERPRINT = JSON.stringify(HTML_CONFIG);
 
   // Runtime state
   let config = loadConfig();
@@ -78,23 +103,33 @@
   };
 
   /* ------------------------------------------------------------------------
-     Config & Persistence (localStorage + URL Query Parameters)
+     Config & Persistence (index.html TANKSCALE_CONFIG + localStorage + URL)
      ------------------------------------------------------------------------ */
   function loadConfig() {
-    let saved = {};
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) saved = JSON.parse(raw);
-    } catch {
-      saved = {};
+    let saved = null;
+    if (HTML_CONFIG.showSettingsButton) {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          // Only apply localStorage overrides if index.html config hasn't been updated since
+          if (parsed && parsed._htmlFingerprint === HTML_CONFIG_FINGERPRINT) {
+            saved = parsed;
+          }
+        }
+      } catch {
+        saved = null;
+      }
     }
 
+    const base = saved || HTML_CONFIG;
     const merged = {
-      ...DEFAULT_CONFIG,
-      ...saved,
-      tanks: DEFAULT_CONFIG.tanks.map((def, i) => ({
+      ...HTML_CONFIG,
+      ...base,
+      showSettingsButton: HTML_CONFIG.showSettingsButton,
+      tanks: HTML_CONFIG.tanks.map((def, i) => ({
         ...def,
-        ...(Array.isArray(saved.tanks) && saved.tanks[i] ? saved.tanks[i] : {}),
+        ...(Array.isArray(base.tanks) && base.tanks[i] ? base.tanks[i] : {}),
         id: i + 1,
       })),
     };
@@ -109,7 +144,10 @@
 
   function saveConfig() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(config));
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({ ...config, _htmlFingerprint: HTML_CONFIG_FINGERPRINT })
+      );
     } catch {
       // Ignore storage quota / private mode issues
     }
@@ -765,7 +803,7 @@
   async function handleSettingsSave(evt) {
     evt.preventDefault();
     config.publicKey = sanitizePublicKey(el.inputPublicKey.value);
-    config.brokerUrl = el.inputBrokerUrl.value.trim() || DEFAULT_CONFIG.brokerUrl;
+    config.brokerUrl = el.inputBrokerUrl.value.trim() || HTML_CONFIG.brokerUrl;
     config.topicPrefix = sanitizePrefix(el.inputTopicPrefix.value);
     config.username = el.inputUsername.value.trim();
     config.password = el.inputPassword.value;
@@ -880,6 +918,19 @@
 
   async function init() {
     initTheme();
+
+    if (config.siteTitle && el.pageTitle) {
+      el.pageTitle.textContent = config.siteTitle;
+      document.title = `${config.siteTitle} | TankScale`;
+    }
+    if (config.siteSubtitle && el.pageSubtitle) {
+      el.pageSubtitle.textContent = config.siteSubtitle;
+    }
+    if (!config.showSettingsButton) {
+      if (el.btnOpenSettings) el.btnOpenSettings.hidden = true;
+      if (el.btnBannerSettings) el.btnBannerSettings.hidden = true;
+    }
+
     await loadVerifyKey(config.publicKey);
     createTankCards();
     updateSummary();
