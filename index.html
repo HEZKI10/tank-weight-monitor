@@ -43,6 +43,14 @@
         </div>
 
         <div class="topbar-controls">
+          <div class="security-badge" id="securityBadge" data-sec="demo" title="סטטוס אבטחת נתונים">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
+              <path d="m9 12 2 2 4-4" />
+            </svg>
+            <span id="securityLabel">ECDSA מוכן</span>
+          </div>
+
           <div class="connection-status" id="connectionStatus" data-state="demo" role="status" aria-live="polite">
             <span class="status-dot" aria-hidden="true"></span>
             <span class="status-label" id="connectionLabel">מצב הדגמה פעיל</span>
@@ -57,7 +65,7 @@
             </button>
           </div>
 
-          <button type="button" class="icon-btn" id="btnOpenSettings" title="הגדרות חיבור ומיכלים" aria-label="הגדרות חיבור ומיכלים">
+          <button type="button" class="icon-btn" id="btnOpenSettings" title="הגדרות חיבור, אבטחה ומיכלים" aria-label="הגדרות חיבור, אבטחה ומיכלים">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
               <circle cx="12" cy="12" r="3" />
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
@@ -82,8 +90,8 @@
       <section class="hero-section" aria-labelledby="pageTitle">
         <div class="hero-copy">
           <h1 id="pageTitle">ניטור משקל 4 מיכלים בזמן אמת</h1>
-          <p class="hero-subtitle">
-            תצוגה חיה של משקל, אחוזי מילוי ומגמת שינוי ישירות מה-Raspberry Pi באמצעות <strong>MQTT over WSS</strong> — ללא שרת מתווך וללא פתיחת פורטים בראוטר.
+          <p class="hero-subtitle" id="pageSubtitle">
+            תצוגה חיה של משקל, אחוזי מילוי ומגמת שינוי ישירות מה-Raspberry Pi באמצעות <strong dir="ltr">MQTT over WSS</strong> עם אימות חתימה קריפטוגרפית (<span dir="ltr">ECDSA P-256</span>) נגד זיוף נתונים.
           </p>
         </div>
 
@@ -111,7 +119,7 @@
           <div class="summary-item">
             <span class="summary-label">סטטוס מערכת</span>
             <div class="summary-value-row">
-              <span class="summary-status-text" id="systemAlertSummary">כל המיכלים תקינים</span>
+              <span class="summary-status-text" id="systemAlertSummary">כל 4 המיכלים תקינים</span>
             </div>
           </div>
 
@@ -131,7 +139,7 @@
         <div class="notice-text" id="noticeText"></div>
         <div class="notice-actions">
           <button type="button" class="btn-secondary btn-sm" id="btnSendTestMqtt" hidden>שלח קריאת בדיקה</button>
-          <button type="button" class="btn-ghost btn-sm" id="btnBannerSettings">הגדרות MQTT</button>
+          <button type="button" class="btn-ghost btn-sm" id="btnBannerSettings">הגדרות MQTT ואבטחה</button>
         </div>
       </div>
 
@@ -146,20 +154,20 @@
       <section class="integration-section" id="integrationSection" aria-labelledby="integrationTitle">
         <div class="integration-header">
           <div>
-            <h2 id="integrationTitle">חיבור מהיר ל-Raspberry Pi ול-Node-RED</h2>
+            <h2 id="integrationTitle">חיבור מאובטח ל-Raspberry Pi ול-Node-RED</h2>
             <p class="integration-lead">
-              הפרוטוקול שנבחר הוא <strong dir="ltr">MQTT over Secure WebSockets (WSS)</strong>: מובנה ב-<span dir="ltr">Node-RED</span> ללא התקנת תוספים, תומך ב-<code>Retain</code> כך שהמשקל האחרון מוצג מיד עם פתיחת הדף, ועובד בצורה מאובטחת ישירות מ-<span dir="ltr" style="white-space: nowrap;">GitHub Pages</span>.
+              הפרוטוקול שנבחר הוא <strong dir="ltr">MQTT over Secure WebSockets (WSS)</strong> בשילוב חתימה קריפטוגרפית <strong dir="ltr">ECDSA P-256</strong>: המפתח הפרטי נשאר רק על ה-Raspberry Pi, ודף הנחיתה ב-<span dir="ltr" style="white-space: nowrap;">GitHub Pages</span> מאמת כל הודעה ודוחה אוטומטית כל ניסיון לשדר נתונים שקריים.
             </p>
           </div>
           <div class="integration-actions">
-            <button type="button" class="btn-primary" id="btnCopyFlow">העתק Flow ל-Node-RED</button>
+            <button type="button" class="btn-primary" id="btnCopyFlow">העתק Flow מלא ל-Node-RED</button>
             <a class="btn-secondary" href="nodered-flow.json" download="nodered-tank-weights-flow.json">הורד קובץ JSON</a>
           </div>
         </div>
 
         <div class="integration-grid">
           <article class="info-block">
-            <h3>הגדרות פרוטוקול נוכחיות</h3>
+            <h3>הגדרות פרוטוקול ואבטחה</h3>
             <dl class="spec-list">
               <div class="spec-row">
                 <dt>פרוטוקול דפדפן</dt>
@@ -174,8 +182,8 @@
                 <dd class="mono" dir="ltr" id="specCombinedTopic">pi/tanks/weights</dd>
               </div>
               <div class="spec-row">
-                <dt>Topics נפרדים (אופציונלי)</dt>
-                <dd class="mono" dir="ltr" id="specIndividualTopics">pi/tanks/1 .. pi/tanks/4</dd>
+                <dt>אימות קריפטוגרפי</dt>
+                <dd id="specSecurityMode">ECDSA P-256 (ממתין למפתח ציבורי)</dd>
               </div>
               <div class="spec-row">
                 <dt>המלצת פרסום</dt>
@@ -186,20 +194,15 @@
 
           <article class="info-block">
             <div class="code-header">
-              <h3>מבנה הודעת JSON מ-Node-RED</h3>
+              <h3>מבנה מעטפה חתומה מ-Node-RED</h3>
               <button type="button" class="btn-ghost btn-xs" id="btnCopyPayload">העתק דוגמה</button>
             </div>
             <pre class="code-block" dir="ltr"><code id="payloadExample">{
-  "tanks": [
-    { "id": 1, "weight": 742.5, "capacity": 1000 },
-    { "id": 2, "weight": 518.0, "capacity": 1000 },
-    { "id": 3, "weight": 890.2, "capacity": 1000 },
-    { "id": 4, "weight": 145.8, "capacity": 1000 }
-  ],
-  "timestamp": "2026-12-23T16:45:00Z"
+  "data": "{\"v\":1,\"seq\":1734973400,\"siteTitle\":\"ניטור משקל 4 מיכלים\",\"tanks\":[{\"id\":1,\"name\":\"מיכל 1 — ראשי\",\"weight\":742.5,\"capacity\":1000,\"unit\":\"ק״ג\",\"lowPct\":20,\"highPct\":92}],\"timestamp\":\"2026-12-23T17:00:00Z\"}",
+  "sig": "BASE64_ECDSA_P256_SIGNATURE_FROM_RASPBERRY_PI"
 }</code></pre>
             <p class="code-footnote">
-              אפשר גם לשלוח מספר בודד (למשל <code>742.5</code>) ישירות לכל Topic נפרד כמו <code>pi/tanks/1</code>.
+              כאשר מוגדר <strong>מפתח ציבורי</strong>, כל הודעה לא חתומה או עם חתימה שגויה נדחית אוטומטית ולא משפיעה על התצוגה.
             </p>
           </article>
         </div>
@@ -208,22 +211,22 @@
           <div class="step-item">
             <span class="step-num">1</span>
             <div>
-              <strong>ייבוא ל-Node-RED</strong>
-              <p>העתיקו את ה-Flow ולחצו <code>Ctrl+I</code> בממשק Node-RED שעל ה-Raspberry Pi.</p>
+              <strong>ייבוא הזרימה ויצירת מפתח</strong>
+              <p>ייבאו את <code>nodered-flow.json</code> (<code>Ctrl+I</code>) ולחצו פעם אחת על צומת ״יצירת מפתח אבטחה״ — המפתח הפרטי יישמר רק על ה-Raspberry Pi.</p>
             </div>
           </div>
           <div class="step-item">
             <span class="step-num">2</span>
             <div>
-              <strong>חיבור חיישני משקל</strong>
-              <p>חברו את קריאות ה-HX711 / Modbus / Serial שלכם לצומת ההרכבה ושנו את ה-Topic Prefix לייחודי עבורכם.</p>
+              <strong>הדבקת המפתח הציבורי בדף</strong>
+              <p>העתיקו את ה-<code>publicKey</code> מחלונית ה-Debug של Node-RED והדביקו בהגדרות כאן (או ב-<code>DEFAULT_CONFIG.publicKey</code> בקוד).</p>
             </div>
           </div>
           <div class="step-item">
             <span class="step-num">3</span>
             <div>
-              <strong>מעבר לשידור חי</strong>
-              <p>עדכנו את ה-Topic בהגדרות כאן (או בקישור URL ישיר) ועברו למצב ״שידור חי MQTT״.</p>
+              <strong>חיבור 4 החיישנים ושידור</strong>
+              <p>חברו את 4 חיישני המשקל לצומתי הקלט בזרימה — Node-RED מעדכן אוטומטית משקל, שמות, קיבולת וספי התראה בחתימה מאובטחת.</p>
             </div>
           </div>
         </div>
@@ -232,8 +235,8 @@
 
     <footer class="footer">
       <div class="footer-inner">
-        <span>TankScale · ממשק ניטור משקל מיכלים ל-Raspberry Pi &amp; Node-RED</span>
-        <button type="button" class="link-btn" id="btnShareLink">העתק קישור עם ההגדרות הנוכחיות</button>
+        <span>TankScale · ממשק ניטור משקל מיכלים מאומת ל-Raspberry Pi &amp; Node-RED</span>
+        <button type="button" class="link-btn" id="btnShareLink">העתק קישור עם ההגדרות והמפתח הציבורי</button>
       </div>
     </footer>
   </div>
@@ -242,7 +245,7 @@
   <div class="modal-backdrop" id="settingsModal" hidden>
     <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
       <div class="modal-header">
-        <h2 id="settingsModalTitle">הגדרות חיבור MQTT ומיכלים</h2>
+        <h2 id="settingsModalTitle">הגדרות חיבור MQTT, אבטחה ומיכלים</h2>
         <button type="button" class="icon-btn" id="btnCloseSettings" aria-label="סגור חלון">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
             <path d="M18 6 6 18M6 6l12 12" />
@@ -251,6 +254,19 @@
       </div>
 
       <form id="settingsForm" class="modal-body">
+        <fieldset class="form-group-section">
+          <legend>אבטחה נגד נתונים שקריים (ECDSA P-256)</legend>
+          <div class="form-grid">
+            <label class="field field-full">
+              <span>מפתח ציבורי מה-Raspberry Pi (Base64 SPKI)</span>
+              <input type="text" id="inputPublicKey" dir="ltr" autocomplete="off" placeholder="MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE..." />
+              <small class="field-hint">
+                ברגע שהשדה מלא, הדף <strong>חוסם ודוחה כל הודעה</strong> שאינה חתומה במפתח הפרטי שעל ה-Raspberry Pi שלך.
+              </small>
+            </label>
+          </div>
+        </fieldset>
+
         <fieldset class="form-group-section">
           <legend>חיבור לשרת MQTT (WebSockets מאובטח)</legend>
 
@@ -270,16 +286,16 @@
             <label class="field field-full">
               <span>קידומת Topic (מומלץ להשתמש בשם ייחודי)</span>
               <input type="text" id="inputTopicPrefix" dir="ltr" required placeholder="pi/tanks" />
-              <small class="field-hint">הדף מאזין אוטומטית ל-<code>{prefix}/weights</code> וגם ל-<code>{prefix}/1..4</code></small>
+              <small class="field-hint">הדף מאזין ל-<code>{prefix}/weights</code> (ובמצב לא חתום גם ל-<code>{prefix}/1..4</code>)</small>
             </label>
 
             <label class="field">
-              <span>שם משתמש (אופציונלי, ל-HiveMQ Cloud)</span>
+              <span>שם משתמש קריאה-בלבד (אופציונלי, ל-HiveMQ Cloud)</span>
               <input type="text" id="inputUsername" dir="ltr" autocomplete="off" placeholder="אופציונלי" />
             </label>
 
             <label class="field">
-              <span>סיסמה (אופציונלי)</span>
+              <span>סיסמת קריאה-בלבד (אופציונלי)</span>
               <input type="password" id="inputPassword" dir="ltr" autocomplete="off" placeholder="אופציונלי" />
             </label>
           </div>

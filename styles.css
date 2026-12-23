@@ -208,6 +208,43 @@ code {
   flex-wrap: wrap;
 }
 
+.security-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.36rem 0.72rem;
+  border-radius: var(--radius-pill);
+  font-size: 0.8rem;
+  font-weight: 600;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+}
+
+.security-badge svg {
+  width: 15px;
+  height: 15px;
+  flex-shrink: 0;
+}
+
+.security-badge[data-sec="verified"] {
+  background: var(--status-ok-bg);
+  border-color: transparent;
+  color: var(--status-ok);
+}
+
+.security-badge[data-sec="unverified"] {
+  background: var(--status-warn-bg);
+  border-color: transparent;
+  color: var(--status-warn);
+}
+
+.security-badge[data-sec="rejected"] {
+  background: var(--status-crit-bg);
+  border-color: transparent;
+  color: var(--status-crit);
+}
+
 .connection-status {
   display: inline-flex;
   align-items: center;

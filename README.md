@@ -1,46 +1,31 @@
-# TankScale — דף נחיתה לניטור משקל 4 מיכלים (Raspberry Pi + Node-RED)
+# TankScale — ניטור משקל 4 מיכלים מאובטח (Raspberry Pi + Node-RED + GitHub Pages)
 
 דף נחיתה סטטי ומהיר המיועד לאחסון חינמי ב-**GitHub Pages**, ומציג בזמן אמת את המשקל העדכני, אחוז המילוי ומגמת השינוי של **4 מיכלים** ישירות מ-**Raspberry Pi** המריץ **Node-RED**.
 
-## הפרוטוקול הנבחר: MQTT over Secure WebSockets (WSS)
+## אבטחה נגד נתונים שקריים: MQTT over WSS + חתימת ECDSA P-256
 
-| רכיב | פרוטוקול / פורט | יתרון |
-| --- | --- | --- |
-| **Raspberry Pi (Node-RED)** | `MQTTS` (TLS, פורט `8883`) | צומת `mqtt out` מובנה ב-Node-RED, ללא התקנת חבילות וללא פתיחת פורטים בראוטר |
-| **דף הנחיתה (GitHub Pages)** | `MQTT over WSS` (פורט `8084` / `8884`) | עובד ישירות מעל HTTPS בדפדפן (מחשב ומובייל) ללא שרת מתווך |
-| **שמירת קריאה אחרונה** | `Retain: true` + `QoS 1` | מציג מיד את המשקל האחרון עם פתיחת הדף, גם בין דגימות |
+גם כשהאתר מתארח ב-**GitHub Pages** וגם על גבי **MQTT Broker ציבורי**, **אף אחד לא יכול לדחוף נתונים שקריים**:
 
-## מבנה נתונים נתמך
+1. **מפתח פרטי רק על ה-Raspberry Pi:** צומת ההקמה ב-Node-RED מייצר זוג מפתחות **ECDSA P-256** ושומר את המפתח הפרטי מקומית בקובץ `~/.node-red/tankscale-keys.json` (הרשאות `600`). המפתח הפרטי לעולם לא עוזב את ה-Pi.
+2. **אימות קריפטוגרפי בדפדפן (`Web Crypto API`):** דף הנחיתה מחזיק רק את ה**מפתח הציבורי**. כל הודעת MQTT נבדקת קריפטוגרפית (`SHA-256 / ECDSA P-256`). כל הודעה לא חתומה, מזויפת או משוחזרת (Replay) **נדחית מיד** ולא משפיעה על התצוגה.
+3. **שכבת הגנה נוספת (אופציונלית):** ניתן להחליף את ה-Broker ל-**HiveMQ Cloud Serverless** (חינם) וליצור שם משתמש ל-Pi עם הרשאת `Publish` בלבד ושם משתמש לדף עם הרשאת `Subscribe` (קריאה) בלבד.
 
-### אפשרות א׳: Topic מאוחד לכל 4 המיכלים (`{prefix}/weights`)
-```json
-{
-  "tanks": [
-    { "id": 1, "weight": 742.5, "capacity": 1000 },
-    { "id": 2, "weight": 518.0, "capacity": 1000 },
-    { "id": 3, "weight": 890.2, "capacity": 1000 },
-    { "id": 4, "weight": 145.8, "capacity": 1000 }
-  ],
-  "timestamp": "2026-12-23T16:45:00Z"
-}
-```
+## הפעלה מהירה ב-3 שלבים
 
-### אפשרות ב׳: Topic נפרד לכל מיכל (`{prefix}/1` .. `{prefix}/4`)
-אפשר לשלוח מספר בודד (למשל `742.5`) או JSON:
-```json
-{ "weight": 742.5, "capacity": 1000, "name": "מיכל 1 — ראשי" }
-```
+### שלב 1: ייבוא הזרימה ל-Node-RED שעל ה-Raspberry Pi
+1. פתחו את Node-RED ולחצו `Ctrl+I` -> **Import** -> הדביקו את התוכן של [`nodered-flow.json`](nodered-flow.json) -> לחצו **Deploy**.
+2. לחצו פעם אחת על כפתור ההפעלה של הצומת **`1. יצירת מפתח אבטחה ECDSA (חד-פעמי)`**.
+3. בחלונית ה-Debug מימין יופיע שדה **`publicKey`** — העתיקו אותו.
 
-## חיבור מהיר ל-Node-RED
-1. ייבאו את הקובץ [`nodered-flow.json`](nodered-flow.json) אל Node-RED (`Ctrl+I` -> Import).
-2. שנו את `TOPIC_PREFIX` לשם ייחודי (למשל `my-site/tanks`).
-3. חברו את חיישני המשקל שלכם (HX711 / Modbus / Serial) אל `flow.set('tank1', ...)` עד `tank4`.
-4. פתחו את דף הנחיתה, לחצו על אייקון ההגדרות, הזינו את אותו `Topic Prefix`, ושמרו.
+### שלב 2: נעילת דף הנחיתה למפתח הציבורי שלך
+- **אפשרות א׳ (קבוע לכל המבקרים ב-GitHub Pages — מומלץ):** פתחו את [`app.js`](app.js), הדביקו את המפתח הציבורי בשדה `DEFAULT_CONFIG.publicKey` (ואת ה-`topicPrefix` הייחודי שלכם ב-`DEFAULT_CONFIG.topicPrefix` ו-`mode: "live"`), ועשו Push ל-GitHub.
+- **אפשרות ב׳ (דרך ממשק ההגדרות / קישור ישיר):** לחצו על אייקון גלגל השיניים בדף, הדביקו את ה-`publicKey` וה-`Topic Prefix`, ושמרו.
 
-> **טיפ לייצור (Production):** במקום Broker ציבורי כמו `broker.emqx.io`, מומלץ לפתוח חשבון חינמי ב-**HiveMQ Cloud Serverless** (חינם עד 10GB/חודש) ולהגדיר שם משתמש וסיסמה הן ב-Node-RED והן בהגדרות הדף.
+### שלב 3: חיבור 4 חיישני המשקל ב-Node-RED
+- פתחו את הצומת **`הגדרות מערכת ו-4 המיכלים (ערכו כאן)`** ועדכנו:
+  - `TOPIC_PREFIX` ייחודי (למשל `farm-hezki/tanks`)
+  - כותרת אתר, שמות המיכלים, קיבולת, יחידות (`ק״ג` / `טון` / `ליטר`), ספי התראה (`lowPct`, `highPct`) וכיול (`tareOffset`, `scaleFactor`).
+- חברו את 4 החיישנים (HX711 / Modbus / Serial / GPIO) לצומת **`קליטת חיישנים + כיול`** כאשר כל חיישן מגדיר `msg.topic` ל-`tank1`, `tank2`, `tank3`, `tank4` ו-`msg.payload` למשקל.
+- כל עדכון חיישן או שינוי הגדרה נחתם מיד ונשלח עם **`QoS 1`** ו-**`Retain: true`** — כך שכל מי שפותח את האתר רואה מיד את הנתונים העדכניים והמאומתים ביותר.
 
-## קישור ישיר עם הגדרות (URL Parameters)
-ניתן לשמור במועדפים או לשתף קישור שמחבר את הדף אוטומטית לשידור החי:
-```text
-https://<user>.github.io/<repo>/?mode=live&broker=wss://broker.emqx.io:8084/mqtt&prefix=my-site/tanks
-```
+> **הערה לגרסאות ישנות של Node-RED:** הזרימה משתמשת במודולים המובנים של Node.js (`crypto`, `fs`, `path`, `os`) ללא צורך ב-`npm install`. ודאו שבקובץ `~/.node-red/settings.js` מופיע `functionExternalModules: true` (זו ברירת המחדל ב-Node-RED 1.3 ומעלה).

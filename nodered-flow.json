@@ -1,18 +1,18 @@
 [
   {
-    "id": "tab_tank_weights",
+    "id": "tab_tankscale_secure",
     "type": "tab",
-    "label": "TankScale - 4 Tanks MQTT",
+    "label": "TankScale - 4 מיכלים מאובטח",
     "disabled": false,
-    "info": "Publishes current weight of 4 tanks from Raspberry Pi to the TankScale landing page via MQTT over TLS (MQTTS) with Retain enabled."
+    "info": "זרימה מלאה ל-Raspberry Pi שמעדכנת את כל הנתונים בדף הנחיתה (משקלים, שמות, קיבולת, יחידות, ספי התראה וכותרת) עם חתימה קריפטוגרפית ECDSA P-256 כך שאף אחד לא יוכל לדחוף נתונים שקריים."
   },
   {
-    "id": "broker_tankscale",
+    "id": "broker_tankscale_tls",
     "type": "mqtt-broker",
-    "name": "TankScale MQTT Broker (EMQX TLS)",
+    "name": "TankScale Broker (MQTTS TLS)",
     "broker": "broker.emqx.io",
     "port": "8883",
-    "tls": "tls_tankscale",
+    "tls": "tls_tankscale_default",
     "clientid": "",
     "autoConnect": true,
     "usetls": true,
@@ -22,9 +22,9 @@
     "autoUnsubscribe": true
   },
   {
-    "id": "tls_tankscale",
+    "id": "tls_tankscale_default",
     "type": "tls-config",
-    "name": "Public TLS",
+    "name": "TLS מאובטח",
     "cert": "",
     "key": "",
     "ca": "",
@@ -35,84 +35,82 @@
     "verifyservercert": true
   },
   {
-    "id": "comment_setup",
+    "id": "cmt_step1_keys",
     "type": "comment",
-    "z": "tab_tank_weights",
-    "name": "1. שנו את ה-Topic Prefix לשם ייחודי שלכם (גם כאן וגם בדף הנחיתה) | 2. חברו את חיישני המשקל ל-flow.set('tank1'..'tank4')",
-    "info": "For production use, switch the MQTT broker node to a private HiveMQ Cloud Free Tier cluster with username & password.",
+    "z": "tab_tankscale_secure",
+    "name": "שלב 1 (חד-פעמי): לחצו על כפתור יצירת המפתח -> העתיקו את publicKey מה-Debug -> הדביקו בהגדרות דף הנחיתה",
+    "info": "המפתח הפרטי נשמר אך ורק מקומית בתיקיית ~/.node-red/tankscale-keys.json על ה-Raspberry Pi (בהרשאות 600) ולעולם לא יוצא החוצה.\n\nדרישה: functionExternalModules: true בקובץ settings.js (ברירת מחדל ב-Node-RED 1.3 ומעלה).",
     "x": 450,
-    "y": 60,
+    "y": 40,
     "wires": []
   },
   {
-    "id": "inject_poll_5s",
+    "id": "inj_generate_keys",
     "type": "inject",
-    "z": "tab_tank_weights",
-    "name": "דגימה כל 5 שניות",
+    "z": "tab_tankscale_secure",
+    "name": "1. יצירת מפתח אבטחה ECDSA (חד-פעמי)",
     "props": [
       {
         "p": "payload"
       }
     ],
-    "repeat": "5",
+    "repeat": "",
     "crontab": "",
-    "once": true,
-    "onceDelay": 1,
+    "once": false,
+    "onceDelay": 0.1,
     "topic": "",
-    "payload": "",
-    "payloadType": "date",
-    "x": 160,
-    "y": 140,
+    "payload": "init",
+    "payloadType": "str",
+    "x": 200,
+    "y": 90,
     "wires": [
       [
-        "fn_build_payload"
+        "fn_generate_keys"
       ]
     ]
   },
   {
-    "id": "fn_build_payload",
+    "id": "fn_generate_keys",
     "type": "function",
-    "z": "tab_tank_weights",
-    "name": "הרכבת משקל 4 מיכלים ל-JSON",
-    "func": "// שנו את הקידומת לשם ייחודי (למשל 'farm-hezki/tanks')\nconst TOPIC_PREFIX = 'pi/tanks';\n\n// החליפו בקריאות האמיתיות מחיישני המשקל שלכם (HX711 / Modbus / Serial)\n// ניתן לשמור קריאות ב-flow context: flow.set('tank1', value)\nconst t1 = flow.get('tank1') ?? +(740 + (Math.random() - 0.5) * 20).toFixed(1);\nconst t2 = flow.get('tank2') ?? +(515 + (Math.random() - 0.5) * 20).toFixed(1);\nconst t3 = flow.get('tank3') ?? +(885 + (Math.random() - 0.5) * 15).toFixed(1);\nconst t4 = flow.get('tank4') ?? +(155 + (Math.random() - 0.5) * 15).toFixed(1);\n\nmsg.topic = `${TOPIC_PREFIX}/weights`;\nmsg.retain = true;\nmsg.qos = 1;\nmsg.payload = {\n  tanks: [\n    { id: 1, weight: t1, capacity: 1000 },\n    { id: 2, weight: t2, capacity: 1000 },\n    { id: 3, weight: t3, capacity: 1000 },\n    { id: 4, weight: t4, capacity: 1000 }\n  ],\n  timestamp: new Date().toISOString()\n};\n\nreturn msg;",
+    "z": "tab_tankscale_secure",
+    "name": "יצירת ושמירת מפתח פרטי ב-Pi",
+    "func": "const keyDir = path.join(os.homedir(), '.node-red');\nconst keyFile = path.join(keyDir, 'tankscale-keys.json');\n\nif (!fs.existsSync(keyDir)) {\n  fs.mkdirSync(keyDir, { recursive: true });\n}\n\nlet keys = null;\nif (fs.existsSync(keyFile) && msg.payload !== 'force') {\n  keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  node.status({ fill: 'blue', shape: 'dot', text: 'מפתח קיים נטען בהצלחה' });\n} else {\n  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', {\n    namedCurve: 'prime256v1',\n    publicKeyEncoding: { type: 'spki', format: 'der' },\n    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }\n  });\n  keys = {\n    algorithm: 'ECDSA-P256-SHA256',\n    createdAt: new Date().toISOString(),\n    publicKeyBase64: publicKey.toString('base64'),\n    privateKeyPem: privateKey\n  };\n  fs.writeFileSync(keyFile, JSON.stringify(keys, null, 2), { mode: 0o600 });\n  node.status({ fill: 'green', shape: 'dot', text: 'מפתח חדש נוצר ונשמר ב-Pi' });\n}\n\nflow.set('ts_private_key', keys.privateKeyPem);\nflow.set('ts_public_key', keys.publicKeyBase64);\n\nmsg.payload = {\n  status: 'העתיקו את publicKey והדביקו בהגדרות דף הנחיתה (או ב-DEFAULT_CONFIG.publicKey)',\n  publicKey: keys.publicKeyBase64,\n  privateKeySavedAt: keyFile\n};\nreturn msg;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
     "initialize": "",
     "finalize": "",
-    "libs": [],
-    "x": 440,
-    "y": 140,
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      },
+      {
+        "var": "fs",
+        "module": "fs"
+      },
+      {
+        "var": "path",
+        "module": "path"
+      },
+      {
+        "var": "os",
+        "module": "os"
+      }
+    ],
+    "x": 500,
+    "y": 90,
     "wires": [
       [
-        "mqtt_out_tanks",
-        "debug_tanks"
+        "dbg_public_key"
       ]
     ]
   },
   {
-    "id": "mqtt_out_tanks",
-    "type": "mqtt out",
-    "z": "tab_tank_weights",
-    "name": "פרסום ל-TankScale (Retain)",
-    "topic": "",
-    "qos": "1",
-    "retain": "true",
-    "respTopic": "",
-    "contentType": "application/json",
-    "userProps": "",
-    "correl": "",
-    "expiry": "",
-    "broker": "broker_tankscale",
-    "x": 760,
-    "y": 120,
-    "wires": []
-  },
-  {
-    "id": "debug_tanks",
+    "id": "dbg_public_key",
     "type": "debug",
-    "z": "tab_tank_weights",
-    "name": "תצוגת בדיקה",
+    "z": "tab_tankscale_secure",
+    "name": "העתיקו publicKey מכאן",
     "active": true,
     "tosidebar": true,
     "console": false,
@@ -121,8 +119,353 @@
     "targetType": "msg",
     "statusVal": "",
     "statusType": "auto",
-    "x": 720,
-    "y": 180,
+    "x": 790,
+    "y": 90,
+    "wires": []
+  },
+  {
+    "id": "cmt_step2_config",
+    "type": "comment",
+    "z": "tab_tankscale_secure",
+    "name": "שלב 2: הגדרות מרכזיות (Topic, כותרת אתר, שמות מיכלים, קיבולת, ספי התראה וכיול Tare/Scale)",
+    "info": "כל שינוי שתבצעו בצומת ההגדרות ולחיצה על Deploy יעדכן מיד את כל דף הנחיתה בזמן אמת.",
+    "x": 420,
+    "y": 150,
+    "wires": []
+  },
+  {
+    "id": "inj_boot_config",
+    "type": "inject",
+    "z": "tab_tankscale_secure",
+    "name": "טעינת הגדרות בהפעלה / עדכון ידני",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.5",
+    "topic": "reload_config",
+    "payload": "reload",
+    "payloadType": "str",
+    "x": 190,
+    "y": 200,
+    "wires": [
+      [
+        "fn_load_config"
+      ]
+    ]
+  },
+  {
+    "id": "fn_load_config",
+    "type": "function",
+    "z": "tab_tankscale_secure",
+    "name": "הגדרות מערכת ו-4 המיכלים (ערכו כאן)",
+    "func": "// === ערכו כאן את כל ההגדרות — כל עדכון משודר אוטומטית לדף הנחיתה ===\nconst TOPIC_PREFIX = 'pi/tanks'; // מומלץ לשנות לשם ייחודי, למשל 'farm-hezki/tanks'\n\nconst cfg = {\n  topicPrefix: TOPIC_PREFIX,\n  siteTitle: 'ניטור משקל 4 מיכלים בזמן אמת',\n  siteSubtitle: 'שידור חי מאומת מה-Raspberry Pi · פרוטוקול MQTT over WSS + ECDSA P-256',\n  tanks: [\n    { id: 1, name: 'מיכל 1 — ראשי',   capacity: 1000, unit: 'ק״ג', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 2, name: 'מיכל 2 — עתודה',  capacity: 1000, unit: 'ק״ג', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 3, name: 'מיכל 3 — תערובת', capacity: 1000, unit: 'ק״ג', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 4, name: 'מיכל 4 — אספקה',  capacity: 1000, unit: 'ק״ג', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 }\n  ]\n};\n\nflow.set('ts_config', cfg);\n\n// אתחול משקלים קיימים רק אם אין עדיין קריאות\nif (!flow.get('ts_weights')) {\n  flow.set('ts_weights', { 1: 0, 2: 0, 3: 0, 4: 0 });\n}\n\n// טעינה אוטומטית של המפתח הפרטי מה-Raspberry Pi\nconst keyFile = path.join(os.homedir(), '.node-red', 'tankscale-keys.json');\nif (fs.existsSync(keyFile)) {\n  const keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  flow.set('ts_private_key', keys.privateKeyPem);\n  flow.set('ts_public_key', keys.publicKeyBase64);\n  node.status({ fill: 'green', shape: 'dot', text: 'הגדרות + מפתח ECDSA נטענו' });\n} else {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'לחצו על שלב 1 ליצירת מפתח' });\n}\n\nreturn { topic: 'publish_now', payload: true };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "fs",
+        "module": "fs"
+      },
+      {
+        "var": "path",
+        "module": "path"
+      },
+      {
+        "var": "os",
+        "module": "os"
+      }
+    ],
+    "x": 500,
+    "y": 200,
+    "wires": [
+      [
+        "fn_sign_and_publish"
+      ]
+    ]
+  },
+  {
+    "id": "cmt_step3_sensors",
+    "type": "comment",
+    "z": "tab_tankscale_secure",
+    "name": "שלב 3: חברו את 4 חיישני המשקל שלכם (HX711 / Modbus / Serial / GPIO) במקום כפתורי הבדיקה",
+    "info": "כל חיישן שולח מספר (msg.payload = משקל) עם msg.topic של tank1 / tank2 / tank3 / tank4.\nאפשר גם לשלוח אובייקט מלא: { weight: 742.5, capacity: 1200, name: 'מיכל חדש' }.",
+    "x": 410,
+    "y": 265,
+    "wires": []
+  },
+  {
+    "id": "inj_tank1_test",
+    "type": "inject",
+    "z": "tab_tankscale_secure",
+    "name": "חיישן מיכל 1 (בדיקה: 742.5)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "tank1",
+    "payload": "742.5",
+    "payloadType": "num",
+    "x": 170,
+    "y": 315,
+    "wires": [
+      [
+        "fn_ingest_sensor"
+      ]
+    ]
+  },
+  {
+    "id": "inj_tank2_test",
+    "type": "inject",
+    "z": "tab_tankscale_secure",
+    "name": "חיישן מיכל 2 (בדיקה: 518.0)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "tank2",
+    "payload": "518.0",
+    "payloadType": "num",
+    "x": 170,
+    "y": 365,
+    "wires": [
+      [
+        "fn_ingest_sensor"
+      ]
+    ]
+  },
+  {
+    "id": "inj_tank3_test",
+    "type": "inject",
+    "z": "tab_tankscale_secure",
+    "name": "חיישן מיכל 3 (בדיקה: 886.4)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "tank3",
+    "payload": "886.4",
+    "payloadType": "num",
+    "x": 170,
+    "y": 415,
+    "wires": [
+      [
+        "fn_ingest_sensor"
+      ]
+    ]
+  },
+  {
+    "id": "inj_tank4_test",
+    "type": "inject",
+    "z": "tab_tankscale_secure",
+    "name": "חיישן מיכל 4 (בדיקה: 154.2)",
+    "props": [
+      {
+        "p": "payload"
+      },
+      {
+        "p": "topic",
+        "vt": "str"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "tank4",
+    "payload": "154.2",
+    "payloadType": "num",
+    "x": 170,
+    "y": 465,
+    "wires": [
+      [
+        "fn_ingest_sensor"
+      ]
+    ]
+  },
+  {
+    "id": "fn_ingest_sensor",
+    "type": "function",
+    "z": "tab_tankscale_secure",
+    "name": "קליטת חיישנים + כיול (Tare/Scale)",
+    "func": "const cfg = flow.get('ts_config');\nif (!cfg) {\n  node.warn('הגדרות המערכת עדיין לא נטענו');\n  return null;\n}\n\nconst weights = flow.get('ts_weights') || { 1: 0, 2: 0, 3: 0, 4: 0 };\n\n// זיהוי מספר מיכל מתוך msg.topic (tank1..tank4 או 1..4) או msg.tankId\nlet tankId = Number(msg.tankId);\nif (!tankId && typeof msg.topic === 'string') {\n  const m = msg.topic.match(/([1-4])$/);\n  if (m) tankId = Number(m[1]);\n}\n\nif (tankId < 1 || tankId > 4) {\n  node.warn('יש להגדיר msg.topic = tank1..tank4 או msg.tankId = 1..4');\n  return null;\n}\n\nconst tankCfg = cfg.tanks.find(t => t.id === tankId);\nlet rawVal;\n\nif (typeof msg.payload === 'object' && msg.payload !== null) {\n  rawVal = Number(msg.payload.weight);\n  // מאפשר גם עדכון דינמי של שם/קיבולת/ספי התראה מההודעה\n  if (typeof msg.payload.name === 'string' && msg.payload.name.trim()) tankCfg.name = msg.payload.name.trim();\n  if (typeof msg.payload.capacity === 'number' && msg.payload.capacity > 0) tankCfg.capacity = msg.payload.capacity;\n  if (typeof msg.payload.unit === 'string' && msg.payload.unit.trim()) tankCfg.unit = msg.payload.unit.trim();\n  if (typeof msg.payload.lowPct === 'number') tankCfg.lowPct = msg.payload.lowPct;\n  if (typeof msg.payload.highPct === 'number') tankCfg.highPct = msg.payload.highPct;\n  flow.set('ts_config', cfg);\n} else {\n  rawVal = Number(msg.payload);\n}\n\nif (!Number.isFinite(rawVal)) {\n  node.warn(`ערך משקל לא תקין למיכל ${tankId}: ${msg.payload}`);\n  return null;\n}\n\n// כיול: הפחתת טרה (Tare) והכפלה בפקטור המרה\nconst calibrated = Math.max(0, (rawVal - (tankCfg.tareOffset || 0)) * (tankCfg.scaleFactor || 1));\nweights[tankId] = Number(calibrated.toFixed(1));\nflow.set('ts_weights', weights);\n\nnode.status({\n  fill: 'blue',\n  shape: 'dot',\n  text: `T1:${weights[1]} | T2:${weights[2]} | T3:${weights[3]} | T4:${weights[4]}`\n});\n\nreturn { topic: 'publish_now', payload: true };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 490,
+    "y": 390,
+    "wires": [
+      [
+        "fn_sign_and_publish"
+      ]
+    ]
+  },
+  {
+    "id": "inj_heartbeat_15s",
+    "type": "inject",
+    "z": "tab_tankscale_secure",
+    "name": "סנכרון תקופתי כל 15 שניות",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "15",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "heartbeat",
+    "payload": "true",
+    "payloadType": "bool",
+    "x": 180,
+    "y": 540,
+    "wires": [
+      [
+        "fn_sign_and_publish"
+      ]
+    ]
+  },
+  {
+    "id": "inj_sim_all4",
+    "type": "inject",
+    "z": "tab_tankscale_secure",
+    "name": "בדיקת שידור לכל 4 המיכלים יחד",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "simulate_all",
+    "payload": "true",
+    "payloadType": "bool",
+    "x": 190,
+    "y": 595,
+    "wires": [
+      [
+        "fn_simulate_all4"
+      ]
+    ]
+  },
+  {
+    "id": "fn_simulate_all4",
+    "type": "function",
+    "z": "tab_tankscale_secure",
+    "name": "עדכון דמה ל-4 מיכלים (לבדיקה)",
+    "func": "const weights = {\n  1: Number((720 + Math.random() * 55).toFixed(1)),\n  2: Number((495 + Math.random() * 50).toFixed(1)),\n  3: Number((860 + Math.random() * 40).toFixed(1)),\n  4: Number((130 + Math.random() * 45).toFixed(1))\n};\nflow.set('ts_weights', weights);\nnode.status({ fill: 'green', shape: 'ring', text: `נבדקו 4 מיכלים (${weights[1]}, ${weights[2]}, ${weights[3]}, ${weights[4]})` });\nreturn { topic: 'publish_now', payload: true };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 480,
+    "y": 595,
+    "wires": [
+      [
+        "fn_sign_and_publish"
+      ]
+    ]
+  },
+  {
+    "id": "fn_sign_and_publish",
+    "type": "function",
+    "z": "tab_tankscale_secure",
+    "name": "הרכבת JSON + חתימת ECDSA P-256",
+    "func": "const cfg = flow.get('ts_config');\nconst weights = flow.get('ts_weights') || { 1: 0, 2: 0, 3: 0, 4: 0 };\nconst privateKeyPem = flow.get('ts_private_key');\n\nif (!cfg) {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'ממתין לטעינת הגדרות' });\n  return null;\n}\n\nif (!privateKeyPem) {\n  node.status({ fill: 'red', shape: 'ring', text: 'חסר מפתח! לחצו על שלב 1' });\n  node.warn('לא נמצא מפתח ECDSA. לחצו פעם אחת על צומת \"1. יצירת מפתח אבטחה ECDSA\"');\n  return null;\n}\n\n// מספר סידורי עולה תמיד למניעת Replay Attack\nconst prevSeq = flow.get('ts_seq') || 0;\nconst seq = Math.max(Date.now(), prevSeq + 1);\nflow.set('ts_seq', seq);\n\nconst payloadObj = {\n  v: 1,\n  seq,\n  siteTitle: cfg.siteTitle,\n  siteSubtitle: cfg.siteSubtitle,\n  timestamp: new Date().toISOString(),\n  tanks: cfg.tanks.map(t => ({\n    id: t.id,\n    name: t.name,\n    weight: Number((weights[t.id] ?? 0).toFixed(1)),\n    capacity: t.capacity,\n    unit: t.unit,\n    lowPct: t.lowPct,\n    highPct: t.highPct\n  }))\n};\n\nconst canonicalData = JSON.stringify(payloadObj);\n\n// חתימה קריפטוגרפית בפורמט IEEE-P1363 תואם Web Crypto API בדפדפן\nconst signature = crypto.sign('sha256', Buffer.from(canonicalData, 'utf8'), {\n  key: privateKeyPem,\n  dsaEncoding: 'ieee-p1363'\n}).toString('base64');\n\nconst nowStr = new Date().toLocaleTimeString('he-IL', { hour12: false });\nnode.status({ fill: 'green', shape: 'dot', text: `חתום ונשלח ${nowStr}` });\n\nmsg.topic = `${cfg.topicPrefix}/weights`;\nmsg.qos = 1;\nmsg.retain = true;\nmsg.payload = {\n  data: canonicalData,\n  sig: signature\n};\n\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      {
+        "var": "crypto",
+        "module": "crypto"
+      }
+    ],
+    "x": 820,
+    "y": 390,
+    "wires": [
+      [
+        "mqtt_out_signed",
+        "dbg_published_envelope"
+      ]
+    ]
+  },
+  {
+    "id": "mqtt_out_signed",
+    "type": "mqtt out",
+    "z": "tab_tankscale_secure",
+    "name": "פרסום מאובטח ל-TankScale (Retain)",
+    "topic": "",
+    "qos": "1",
+    "retain": "true",
+    "respTopic": "",
+    "contentType": "application/json",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "broker_tankscale_tls",
+    "x": 1140,
+    "y": 360,
+    "wires": []
+  },
+  {
+    "id": "dbg_published_envelope",
+    "type": "debug",
+    "z": "tab_tankscale_secure",
+    "name": "יומן הודעות חתומות",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 1110,
+    "y": 425,
     "wires": []
   }
 ]
