@@ -2,4 +2,5 @@ android-app/build/
 *.keystore
 *.jks
 *.apk
+!downloads/*.apk
 .DS_Store
