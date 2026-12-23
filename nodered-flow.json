@@ -1,0 +1,128 @@
+[
+  {
+    "id": "tab_tank_weights",
+    "type": "tab",
+    "label": "TankScale - 4 Tanks MQTT",
+    "disabled": false,
+    "info": "Publishes current weight of 4 tanks from Raspberry Pi to the TankScale landing page via MQTT over TLS (MQTTS) with Retain enabled."
+  },
+  {
+    "id": "broker_tankscale",
+    "type": "mqtt-broker",
+    "name": "TankScale MQTT Broker (EMQX TLS)",
+    "broker": "broker.emqx.io",
+    "port": "8883",
+    "tls": "tls_tankscale",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": true,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true
+  },
+  {
+    "id": "tls_tankscale",
+    "type": "tls-config",
+    "name": "Public TLS",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "certname": "",
+    "keyname": "",
+    "caname": "",
+    "servername": "",
+    "verifyservercert": true
+  },
+  {
+    "id": "comment_setup",
+    "type": "comment",
+    "z": "tab_tank_weights",
+    "name": "1. שנו את ה-Topic Prefix לשם ייחודי שלכם (גם כאן וגם בדף הנחיתה) | 2. חברו את חיישני המשקל ל-flow.set('tank1'..'tank4')",
+    "info": "For production use, switch the MQTT broker node to a private HiveMQ Cloud Free Tier cluster with username & password.",
+    "x": 450,
+    "y": 60,
+    "wires": []
+  },
+  {
+    "id": "inject_poll_5s",
+    "type": "inject",
+    "z": "tab_tank_weights",
+    "name": "דגימה כל 5 שניות",
+    "props": [
+      {
+        "p": "payload"
+      }
+    ],
+    "repeat": "5",
+    "crontab": "",
+    "once": true,
+    "onceDelay": 1,
+    "topic": "",
+    "payload": "",
+    "payloadType": "date",
+    "x": 160,
+    "y": 140,
+    "wires": [
+      [
+        "fn_build_payload"
+      ]
+    ]
+  },
+  {
+    "id": "fn_build_payload",
+    "type": "function",
+    "z": "tab_tank_weights",
+    "name": "הרכבת משקל 4 מיכלים ל-JSON",
+    "func": "// שנו את הקידומת לשם ייחודי (למשל 'farm-hezki/tanks')\nconst TOPIC_PREFIX = 'pi/tanks';\n\n// החליפו בקריאות האמיתיות מחיישני המשקל שלכם (HX711 / Modbus / Serial)\n// ניתן לשמור קריאות ב-flow context: flow.set('tank1', value)\nconst t1 = flow.get('tank1') ?? +(740 + (Math.random() - 0.5) * 20).toFixed(1);\nconst t2 = flow.get('tank2') ?? +(515 + (Math.random() - 0.5) * 20).toFixed(1);\nconst t3 = flow.get('tank3') ?? +(885 + (Math.random() - 0.5) * 15).toFixed(1);\nconst t4 = flow.get('tank4') ?? +(155 + (Math.random() - 0.5) * 15).toFixed(1);\n\nmsg.topic = `${TOPIC_PREFIX}/weights`;\nmsg.retain = true;\nmsg.qos = 1;\nmsg.payload = {\n  tanks: [\n    { id: 1, weight: t1, capacity: 1000 },\n    { id: 2, weight: t2, capacity: 1000 },\n    { id: 3, weight: t3, capacity: 1000 },\n    { id: 4, weight: t4, capacity: 1000 }\n  ],\n  timestamp: new Date().toISOString()\n};\n\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 440,
+    "y": 140,
+    "wires": [
+      [
+        "mqtt_out_tanks",
+        "debug_tanks"
+      ]
+    ]
+  },
+  {
+    "id": "mqtt_out_tanks",
+    "type": "mqtt out",
+    "z": "tab_tank_weights",
+    "name": "פרסום ל-TankScale (Retain)",
+    "topic": "",
+    "qos": "1",
+    "retain": "true",
+    "respTopic": "",
+    "contentType": "application/json",
+    "userProps": "",
+    "correl": "",
+    "expiry": "",
+    "broker": "broker_tankscale",
+    "x": 760,
+    "y": 120,
+    "wires": []
+  },
+  {
+    "id": "debug_tanks",
+    "type": "debug",
+    "z": "tab_tank_weights",
+    "name": "תצוגת בדיקה",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "statusVal": "",
+    "statusType": "auto",
+    "x": 720,
+    "y": 180,
+    "wires": []
+  }
+]

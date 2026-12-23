@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ניטור משקל מיכלים | מערכת טלמטריה בזמן אמת</title>
+  <meta
+    name="description"
+    content="דף נחיתה לניטור משקל עדכני של 4 מיכלים בזמן אמת מ-Raspberry Pi ו-Node-RED באמצעות פרוטוקול MQTT over WebSockets."
+  />
+  <link
+    rel="icon"
+    type="image/svg+xml"
+    href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 28 28' fill='none'%3E%3Crect x='4' y='3' width='20' height='22' rx='5' stroke='%230e7479' stroke-width='2.4' fill='%23ffffff'/%3E%3Cpath d='M5 14.5C8 13.2 11 15.8 14 14.5C17 13.2 20 15.8 23 14.5V20C23 22.2 21.2 24 19 24H9C6.8 24 5 22.2 5 20V14.5Z' fill='%230e7479' fill-opacity='0.35'/%3E%3C/svg%3E"
+  />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Heebo:wght@400;500;600;700;800&family=JetBrains+Mono:wght@500;600;700&display=swap"
+    rel="stylesheet"
+  />
+  <link rel="stylesheet" href="styles.css" />
+  <script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js" defer></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">
+            <svg viewBox="0 0 28 28" fill="none" xmlns="http://www.w3.org/2000/svg">
+              <rect x="4" y="3" width="20" height="22" rx="5" stroke="currentColor" stroke-width="2" />
+              <path d="M5 14.5C8 13.2 11 15.8 14 14.5C17 13.2 20 15.8 23 14.5V20C23 22.2 21.2 24 19 24H9C6.8 24 5 22.2 5 20V14.5Z" fill="currentColor" fill-opacity="0.22" />
+              <path d="M5 14.5C8 13.2 11 15.8 14 14.5C17 13.2 20 15.8 23 14.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </div>
+          <div class="brand-text">
+            <span class="brand-name">TankScale</span>
+            <span class="brand-sub">Raspberry Pi · Node-RED</span>
+          </div>
+        </div>
+
+        <div class="topbar-controls">
+          <div class="connection-status" id="connectionStatus" data-state="demo" role="status" aria-live="polite">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span class="status-label" id="connectionLabel">מצב הדגמה פעיל</span>
+          </div>
+
+          <div class="mode-switch" role="group" aria-label="מצב הפעלה">
+            <button type="button" class="mode-btn is-active" id="btnModeDemo" data-mode="demo">
+              הדגמה
+            </button>
+            <button type="button" class="mode-btn" id="btnModeLive" data-mode="live">
+              שידור חי MQTT
+            </button>
+          </div>
+
+          <button type="button" class="icon-btn" id="btnOpenSettings" title="הגדרות חיבור ומיכלים" aria-label="הגדרות חיבור ומיכלים">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="3" />
+              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
+            </svg>
+          </button>
+
+          <button type="button" class="icon-btn" id="btnToggleTheme" title="החלפת ערכת צבעים" aria-label="החלפת ערכת צבעים">
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="12" cy="12" r="4" />
+              <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+            </svg>
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Hero & Summary Strip -->
+      <section class="hero-section" aria-labelledby="pageTitle">
+        <div class="hero-copy">
+          <h1 id="pageTitle">ניטור משקל 4 מיכלים בזמן אמת</h1>
+          <p class="hero-subtitle">
+            תצוגה חיה של משקל, אחוזי מילוי ומגמת שינוי ישירות מה-Raspberry Pi באמצעות <strong>MQTT over WSS</strong> — ללא שרת מתווך וללא פתיחת פורטים בראוטר.
+          </p>
+        </div>
+
+        <div class="summary-strip" aria-label="סיכום כללי">
+          <div class="summary-item">
+            <span class="summary-label">משקל כולל</span>
+            <div class="summary-value-row">
+              <span class="summary-value mono" id="totalWeight">0.0</span>
+              <span class="summary-unit" id="totalUnit">ק״ג</span>
+            </div>
+          </div>
+
+          <div class="summary-divider" aria-hidden="true"></div>
+
+          <div class="summary-item">
+            <span class="summary-label">ממוצע תפוסה</span>
+            <div class="summary-value-row">
+              <span class="summary-value mono" id="avgFill">0%</span>
+              <span class="summary-sub" id="totalCapacityLabel">מתוך 4,000 ק״ג</span>
+            </div>
+          </div>
+
+          <div class="summary-divider" aria-hidden="true"></div>
+
+          <div class="summary-item">
+            <span class="summary-label">סטטוס מערכת</span>
+            <div class="summary-value-row">
+              <span class="summary-status-text" id="systemAlertSummary">כל המיכלים תקינים</span>
+            </div>
+          </div>
+
+          <div class="summary-divider" aria-hidden="true"></div>
+
+          <div class="summary-item">
+            <span class="summary-label">עדכון אחרון</span>
+            <div class="summary-value-row">
+              <span class="summary-value-sm mono" id="lastGlobalUpdate">--:--:--</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Live Banner (shown when waiting for MQTT data or error) -->
+      <div class="notice-banner" id="noticeBanner" hidden>
+        <div class="notice-text" id="noticeText"></div>
+        <div class="notice-actions">
+          <button type="button" class="btn-secondary btn-sm" id="btnSendTestMqtt" hidden>שלח קריאת בדיקה</button>
+          <button type="button" class="btn-ghost btn-sm" id="btnBannerSettings">הגדרות MQTT</button>
+        </div>
+      </div>
+
+      <!-- 4 Tanks Grid -->
+      <section class="tanks-section" aria-label="מצב המיכלים">
+        <div class="tanks-grid" id="tanksGrid">
+          <!-- Rendered dynamically by app.js -->
+        </div>
+      </section>
+
+      <!-- Node-RED & Protocol Integration Section -->
+      <section class="integration-section" id="integrationSection" aria-labelledby="integrationTitle">
+        <div class="integration-header">
+          <div>
+            <h2 id="integrationTitle">חיבור מהיר ל-Raspberry Pi ול-Node-RED</h2>
+            <p class="integration-lead">
+              הפרוטוקול שנבחר הוא <strong dir="ltr">MQTT over Secure WebSockets (WSS)</strong>: מובנה ב-<span dir="ltr">Node-RED</span> ללא התקנת תוספים, תומך ב-<code>Retain</code> כך שהמשקל האחרון מוצג מיד עם פתיחת הדף, ועובד בצורה מאובטחת ישירות מ-<span dir="ltr" style="white-space: nowrap;">GitHub Pages</span>.
+            </p>
+          </div>
+          <div class="integration-actions">
+            <button type="button" class="btn-primary" id="btnCopyFlow">העתק Flow ל-Node-RED</button>
+            <a class="btn-secondary" href="nodered-flow.json" download="nodered-tank-weights-flow.json">הורד קובץ JSON</a>
+          </div>
+        </div>
+
+        <div class="integration-grid">
+          <article class="info-block">
+            <h3>הגדרות פרוטוקול נוכחיות</h3>
+            <dl class="spec-list">
+              <div class="spec-row">
+                <dt>פרוטוקול דפדפן</dt>
+                <dd class="mono" dir="ltr" id="specBrokerUrl">wss://broker.emqx.io:8084/mqtt</dd>
+              </div>
+              <div class="spec-row">
+                <dt>פרוטוקול Node-RED</dt>
+                <dd class="mono" dir="ltr" id="specNodeRedBroker">mqtts://broker.emqx.io:8883</dd>
+              </div>
+              <div class="spec-row">
+                <dt>Topic מאוחד (4 מיכלים)</dt>
+                <dd class="mono" dir="ltr" id="specCombinedTopic">pi/tanks/weights</dd>
+              </div>
+              <div class="spec-row">
+                <dt>Topics נפרדים (אופציונלי)</dt>
+                <dd class="mono" dir="ltr" id="specIndividualTopics">pi/tanks/1 .. pi/tanks/4</dd>
+              </div>
+              <div class="spec-row">
+                <dt>המלצת פרסום</dt>
+                <dd><code>QoS 1</code> + <code>Retain: true</code></dd>
+              </div>
+            </dl>
+          </article>
+
+          <article class="info-block">
+            <div class="code-header">
+              <h3>מבנה הודעת JSON מ-Node-RED</h3>
+              <button type="button" class="btn-ghost btn-xs" id="btnCopyPayload">העתק דוגמה</button>
+            </div>
+            <pre class="code-block" dir="ltr"><code id="payloadExample">{
+  "tanks": [
+    { "id": 1, "weight": 742.5, "capacity": 1000 },
+    { "id": 2, "weight": 518.0, "capacity": 1000 },
+    { "id": 3, "weight": 890.2, "capacity": 1000 },
+    { "id": 4, "weight": 145.8, "capacity": 1000 }
+  ],
+  "timestamp": "2026-12-23T16:45:00Z"
+}</code></pre>
+            <p class="code-footnote">
+              אפשר גם לשלוח מספר בודד (למשל <code>742.5</code>) ישירות לכל Topic נפרד כמו <code>pi/tanks/1</code>.
+            </p>
+          </article>
+        </div>
+
+        <div class="steps-bar">
+          <div class="step-item">
+            <span class="step-num">1</span>
+            <div>
+              <strong>ייבוא ל-Node-RED</strong>
+              <p>העתיקו את ה-Flow ולחצו <code>Ctrl+I</code> בממשק Node-RED שעל ה-Raspberry Pi.</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="step-num">2</span>
+            <div>
+              <strong>חיבור חיישני משקל</strong>
+              <p>חברו את קריאות ה-HX711 / Modbus / Serial שלכם לצומת ההרכבה ושנו את ה-Topic Prefix לייחודי עבורכם.</p>
+            </div>
+          </div>
+          <div class="step-item">
+            <span class="step-num">3</span>
+            <div>
+              <strong>מעבר לשידור חי</strong>
+              <p>עדכנו את ה-Topic בהגדרות כאן (או בקישור URL ישיר) ועברו למצב ״שידור חי MQTT״.</p>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-inner">
+        <span>TankScale · ממשק ניטור משקל מיכלים ל-Raspberry Pi &amp; Node-RED</span>
+        <button type="button" class="link-btn" id="btnShareLink">העתק קישור עם ההגדרות הנוכחיות</button>
+      </div>
+    </footer>
+  </div>
+
+  <!-- Settings Modal -->
+  <div class="modal-backdrop" id="settingsModal" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle">הגדרות חיבור MQTT ומיכלים</h2>
+        <button type="button" class="icon-btn" id="btnCloseSettings" aria-label="סגור חלון">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M18 6 6 18M6 6l12 12" />
+          </svg>
+        </button>
+      </div>
+
+      <form id="settingsForm" class="modal-body">
+        <fieldset class="form-group-section">
+          <legend>חיבור לשרת MQTT (WebSockets מאובטח)</legend>
+
+          <div class="preset-row">
+            <span class="field-hint">שרתים מהירים לבדיקה:</span>
+            <button type="button" class="chip-btn" data-broker="wss://broker.emqx.io:8084/mqtt">EMQX Public</button>
+            <button type="button" class="chip-btn" data-broker="wss://broker.hivemq.com:8884/mqtt">HiveMQ Public</button>
+            <button type="button" class="chip-btn" data-broker="wss://test.mosquitto.org:8081">Mosquitto Test</button>
+          </div>
+
+          <div class="form-grid">
+            <label class="field field-full">
+              <span>כתובת Broker (WSS)</span>
+              <input type="url" id="inputBrokerUrl" dir="ltr" required placeholder="wss://broker.emqx.io:8084/mqtt" />
+            </label>
+
+            <label class="field field-full">
+              <span>קידומת Topic (מומלץ להשתמש בשם ייחודי)</span>
+              <input type="text" id="inputTopicPrefix" dir="ltr" required placeholder="pi/tanks" />
+              <small class="field-hint">הדף מאזין אוטומטית ל-<code>{prefix}/weights</code> וגם ל-<code>{prefix}/1..4</code></small>
+            </label>
+
+            <label class="field">
+              <span>שם משתמש (אופציונלי, ל-HiveMQ Cloud)</span>
+              <input type="text" id="inputUsername" dir="ltr" autocomplete="off" placeholder="אופציונלי" />
+            </label>
+
+            <label class="field">
+              <span>סיסמה (אופציונלי)</span>
+              <input type="password" id="inputPassword" dir="ltr" autocomplete="off" placeholder="אופציונלי" />
+            </label>
+          </div>
+        </fieldset>
+
+        <fieldset class="form-group-section">
+          <legend>שמות וקיבולת של 4 המיכלים</legend>
+          <div class="tank-settings-list" id="tankSettingsList">
+            <!-- Generated dynamically -->
+          </div>
+        </fieldset>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-ghost" id="btnResetDefaults">איפוס לברירת מחדל</button>
+          <div class="modal-footer-right">
+            <button type="button" class="btn-secondary" id="btnCancelSettings">ביטול</button>
+            <button type="submit" class="btn-primary">שמור והתחבר</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
