@@ -1,13 +1,13 @@
 /* ==========================================================================
-   TankScale — Operational Live 4-Tank Weight Monitor
-   MQTT over WSS + ECDSA P-256 Cryptographic Verification (Live-Only)
+   מערכת שקילה — Live Read-Only 4-Tank Weight Monitor
+   MQTT over WSS + ECDSA P-256 Verification + Accessibility & Dark Mode
    ========================================================================== */
 
 (() => {
   "use strict";
 
-  const STORAGE_KEY = "tankscale_config_v2";
-  const THEME_KEY = "tankscale_theme_v1";
+  const THEME_KEY = "weighing_theme_v1";
+  const A11Y_KEY = "weighing_a11y_v1";
   const MAX_HISTORY_POINTS = 24;
 
   const FALLBACK_CONFIG = {
@@ -16,9 +16,8 @@
     publicKey: "",
     username: "",
     password: "",
-    showSettingsButton: true,
-    siteTitle: "ניטור משקל 4 מיכלים",
-    siteSubtitle: "תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בזמן אמת.",
+    siteTitle: "מערכת שקילה",
+    siteSubtitle: "תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בכל ארבעת המיכלים.",
     tanks: [
       { id: 1, name: "מיכל 1 — ראשי", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
       { id: 2, name: "מיכל 2 — עתודה", capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
@@ -27,8 +26,21 @@
     ],
   };
 
-  function buildHtmlConfig() {
-    const raw = (typeof window.TANKSCALE_CONFIG === "object" && window.TANKSCALE_CONFIG) || {};
+  function sanitizePrefix(prefix) {
+    return (prefix || "pi/tanks").trim().replace(/^\/+|\/+$/g, "") || "pi/tanks";
+  }
+
+  function sanitizePublicKey(keyStr) {
+    if (!keyStr) return "";
+    return String(keyStr)
+      .replace(/-----BEGIN PUBLIC KEY-----/g, "")
+      .replace(/-----END PUBLIC KEY-----/g, "")
+      .replace(/\s+/g, "")
+      .trim();
+  }
+
+  function loadHtmlConfig() {
+    const raw = (typeof window.SYSTEM_CONFIG === "object" && window.SYSTEM_CONFIG) || {};
     return {
       ...FALLBACK_CONFIG,
       ...raw,
@@ -37,7 +49,6 @@
       publicKey: sanitizePublicKey(raw.publicKey || ""),
       username: String(raw.username || "").trim(),
       password: String(raw.password || ""),
-      showSettingsButton: raw.showSettingsButton !== false,
       tanks: FALLBACK_CONFIG.tanks.map((def, i) => ({
         ...def,
         ...(Array.isArray(raw.tanks) && raw.tanks[i] ? raw.tanks[i] : {}),
@@ -46,11 +57,10 @@
     };
   }
 
-  const HTML_CONFIG = buildHtmlConfig();
-  const HTML_CONFIG_FINGERPRINT = JSON.stringify(HTML_CONFIG);
+  // Strictly read-only configuration sourced exclusively from index.html
+  const config = loadHtmlConfig();
 
   // Runtime state
-  let config = loadConfig();
   let mqttClient = null;
   let lastGlobalTimestamp = null;
   let importedVerifyKey = null;
@@ -72,16 +82,16 @@
     pageTitle: document.getElementById("pageTitle"),
     pageSubtitle: document.getElementById("pageSubtitle"),
     tanksGrid: document.getElementById("tanksGrid"),
-    securityBadge: document.getElementById("securityBadge"),
-    securityLabel: document.getElementById("securityLabel"),
     connectionStatus: document.getElementById("connectionStatus"),
     connectionLabel: document.getElementById("connectionLabel"),
-    btnOpenSettings: document.getElementById("btnOpenSettings"),
-    btnBannerSettings: document.getElementById("btnBannerSettings"),
-    btnCloseSettings: document.getElementById("btnCloseSettings"),
-    btnCancelSettings: document.getElementById("btnCancelSettings"),
     btnToggleTheme: document.getElementById("btnToggleTheme"),
-    btnShareLink: document.getElementById("btnShareLink"),
+    btnToggleA11y: document.getElementById("btnToggleA11y"),
+    btnCloseA11y: document.getElementById("btnCloseA11y"),
+    a11yPanel: document.getElementById("a11yPanel"),
+    btnA11yContrast: document.getElementById("btnA11yContrast"),
+    btnA11yMotion: document.getElementById("btnA11yMotion"),
+    btnA11yFont: document.getElementById("btnA11yFont"),
+    btnA11yReset: document.getElementById("btnA11yReset"),
     noticeBanner: document.getElementById("noticeBanner"),
     noticeText: document.getElementById("noticeText"),
     totalWeight: document.getElementById("totalWeight"),
@@ -91,80 +101,7 @@
     systemAlertSummary: document.getElementById("systemAlertSummary"),
     lastGlobalUpdate: document.getElementById("lastGlobalUpdate"),
     footerStatusText: document.getElementById("footerStatusText"),
-    settingsModal: document.getElementById("settingsModal"),
-    settingsForm: document.getElementById("settingsForm"),
-    inputPublicKey: document.getElementById("inputPublicKey"),
-    inputBrokerUrl: document.getElementById("inputBrokerUrl"),
-    inputTopicPrefix: document.getElementById("inputTopicPrefix"),
-    inputUsername: document.getElementById("inputUsername"),
-    inputPassword: document.getElementById("inputPassword"),
-    tankSettingsList: document.getElementById("tankSettingsList"),
-    toast: document.getElementById("toast"),
   };
-
-  /* ------------------------------------------------------------------------
-     Config & Persistence (index.html TANKSCALE_CONFIG + localStorage + URL)
-     ------------------------------------------------------------------------ */
-  function loadConfig() {
-    let saved = null;
-    if (HTML_CONFIG.showSettingsButton) {
-      try {
-        const raw = localStorage.getItem(STORAGE_KEY);
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          // Only apply localStorage overrides if index.html config hasn't been updated since
-          if (parsed && parsed._htmlFingerprint === HTML_CONFIG_FINGERPRINT) {
-            saved = parsed;
-          }
-        }
-      } catch {
-        saved = null;
-      }
-    }
-
-    const base = saved || HTML_CONFIG;
-    const merged = {
-      ...HTML_CONFIG,
-      ...base,
-      showSettingsButton: HTML_CONFIG.showSettingsButton,
-      tanks: HTML_CONFIG.tanks.map((def, i) => ({
-        ...def,
-        ...(Array.isArray(base.tanks) && base.tanks[i] ? base.tanks[i] : {}),
-        id: i + 1,
-      })),
-    };
-
-    // URL query parameter overrides (?broker=wss://...&prefix=my/tanks&pub=...)
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("broker")) merged.brokerUrl = params.get("broker").trim();
-    if (params.get("prefix")) merged.topicPrefix = sanitizePrefix(params.get("prefix"));
-    if (params.get("pub")) merged.publicKey = sanitizePublicKey(params.get("pub"));
-    return merged;
-  }
-
-  function saveConfig() {
-    try {
-      localStorage.setItem(
-        STORAGE_KEY,
-        JSON.stringify({ ...config, _htmlFingerprint: HTML_CONFIG_FINGERPRINT })
-      );
-    } catch {
-      // Ignore storage quota / private mode issues
-    }
-  }
-
-  function sanitizePrefix(prefix) {
-    return (prefix || "pi/tanks").trim().replace(/^\/+|\/+$/g, "") || "pi/tanks";
-  }
-
-  function sanitizePublicKey(keyStr) {
-    if (!keyStr) return "";
-    return String(keyStr)
-      .replace(/-----BEGIN PUBLIC KEY-----/g, "")
-      .replace(/-----END PUBLIC KEY-----/g, "")
-      .replace(/\s+/g, "")
-      .trim();
-  }
 
   /* ------------------------------------------------------------------------
      ECDSA P-256 Cryptographic Verification (Web Crypto API)
@@ -175,15 +112,8 @@
     lastVerifiedTsMs = 0;
 
     const clean = sanitizePublicKey(base64Spki);
-    if (!clean) {
-      updateSecurityBadge();
-      return false;
-    }
-
-    if (!window.crypto || !window.crypto.subtle) {
-      updateSecurityBadge("error");
-      return false;
-    }
+    if (!clean) return false;
+    if (!window.crypto || !window.crypto.subtle) return false;
 
     try {
       const derBytes = base64ToUint8Array(clean);
@@ -194,25 +124,21 @@
         false,
         ["verify"]
       );
-      updateSecurityBadge();
       return true;
     } catch {
       importedVerifyKey = null;
-      updateSecurityBadge("error");
       return false;
     }
   }
 
   async function verifySignedEnvelope(rawEnvelope) {
-    if (!importedVerifyKey) {
-      return { ok: false, reason: "missing_public_key" };
-    }
+    if (!importedVerifyKey) return { ok: false };
     if (
       !rawEnvelope ||
       typeof rawEnvelope.data !== "string" ||
       typeof rawEnvelope.sig !== "string"
     ) {
-      return { ok: false, reason: "unsigned_or_malformed" };
+      return { ok: false };
     }
 
     try {
@@ -224,9 +150,7 @@
         sigBytes,
         dataBytes
       );
-      if (!isValid) {
-        return { ok: false, reason: "bad_signature" };
-      }
+      if (!isValid) return { ok: false };
 
       const payload = JSON.parse(rawEnvelope.data);
 
@@ -235,14 +159,12 @@
       const tsMs = payload.timestamp ? Date.parse(payload.timestamp) : NaN;
 
       if (Number.isFinite(tsMs) && lastVerifiedTsMs > 0) {
-        if (tsMs < lastVerifiedTsMs - 2000) {
-          return { ok: false, reason: "stale_replay" };
-        }
+        if (tsMs < lastVerifiedTsMs - 2000) return { ok: false };
         if (tsMs === lastVerifiedTsMs && seqNum !== null && seqNum <= lastVerifiedSeq) {
-          return { ok: false, reason: "duplicate_seq" };
+          return { ok: false };
         }
       } else if (seqNum !== null && lastVerifiedSeq >= 0 && seqNum < lastVerifiedSeq) {
-        return { ok: false, reason: "stale_seq" };
+        return { ok: false };
       }
 
       if (Number.isFinite(tsMs)) lastVerifiedTsMs = tsMs;
@@ -250,7 +172,7 @@
 
       return { ok: true, payload };
     } catch {
-      return { ok: false, reason: "verify_exception" };
+      return { ok: false };
     }
   }
 
@@ -264,32 +186,85 @@
     return bytes;
   }
 
-  function updateSecurityBadge(overrideState) {
-    if (!el.securityBadge || !el.securityLabel) return;
+  /* ------------------------------------------------------------------------
+     Theme (Dark / Light) & Accessibility Controls
+     ------------------------------------------------------------------------ */
+  const DEFAULT_A11Y = {
+    fontScale: "normal", // "normal" | "large" | "xlarge"
+    highContrast: false,
+    reduceMotion: false,
+    readableFont: false,
+  };
 
-    if (overrideState === "error" || (config.publicKey && !importedVerifyKey)) {
-      el.securityBadge.hidden = false;
-      el.securityBadge.dataset.sec = "rejected";
-      el.securityLabel.textContent = "שגיאת אימות";
-      return;
+  let a11yState = loadA11yState();
+
+  function loadA11yState() {
+    try {
+      const raw = localStorage.getItem(A11Y_KEY);
+      if (raw) return { ...DEFAULT_A11Y, ...JSON.parse(raw) };
+    } catch {
+      // ignore
     }
+    return { ...DEFAULT_A11Y };
+  }
 
-    if (importedVerifyKey) {
-      el.securityBadge.hidden = false;
-      el.securityBadge.dataset.sec = "verified";
-      el.securityLabel.textContent = "מאובטח";
-    } else {
-      el.securityBadge.hidden = true;
+  function saveA11yState() {
+    try {
+      localStorage.setItem(A11Y_KEY, JSON.stringify(a11yState));
+    } catch {
+      // ignore
     }
   }
 
-  /* ------------------------------------------------------------------------
-     Theme Handling
-     ------------------------------------------------------------------------ */
+  function applyA11yState() {
+    const root = document.documentElement;
+    root.dataset.fontScale = a11yState.fontScale;
+    root.dataset.contrast = a11yState.highContrast ? "high" : "normal";
+    root.dataset.motion = a11yState.reduceMotion ? "reduced" : "normal";
+    root.dataset.readableFont = a11yState.readableFont ? "true" : "false";
+
+    document.querySelectorAll(".a11y-scale-btn").forEach((btn) => {
+      const active = btn.dataset.fontScale === a11yState.fontScale;
+      btn.classList.toggle("is-active", active);
+      btn.setAttribute("aria-pressed", String(active));
+    });
+
+    if (el.btnA11yContrast) {
+      el.btnA11yContrast.setAttribute("aria-pressed", String(a11yState.highContrast));
+    }
+    if (el.btnA11yMotion) {
+      el.btnA11yMotion.setAttribute("aria-pressed", String(a11yState.reduceMotion));
+    }
+    if (el.btnA11yFont) {
+      el.btnA11yFont.setAttribute("aria-pressed", String(a11yState.readableFont));
+    }
+
+    const hasAnyA11y =
+      a11yState.fontScale !== "normal" ||
+      a11yState.highContrast ||
+      a11yState.reduceMotion ||
+      a11yState.readableFont;
+    if (el.btnToggleA11y) {
+      el.btnToggleA11y.classList.toggle("is-active", hasAnyA11y);
+    }
+  }
+
+  function setA11yPanelOpen(isOpen) {
+    if (!el.a11yPanel || !el.btnToggleA11y) return;
+    el.a11yPanel.hidden = !isOpen;
+    el.btnToggleA11y.setAttribute("aria-expanded", String(isOpen));
+    if (isOpen) {
+      const firstBtn = el.a11yPanel.querySelector("button");
+      if (firstBtn) firstBtn.focus();
+    }
+  }
+
   function initTheme() {
     const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "dark" || saved === "light") {
-      document.documentElement.setAttribute("data-theme", saved);
+    const theme = saved === "dark" ? "dark" : "light";
+    document.documentElement.setAttribute("data-theme", theme);
+    if (el.btnToggleTheme) {
+      el.btnToggleTheme.setAttribute("aria-pressed", String(theme === "dark"));
     }
   }
 
@@ -297,6 +272,9 @@
     const current = document.documentElement.getAttribute("data-theme") === "dark" ? "dark" : "light";
     const next = current === "dark" ? "light" : "dark";
     document.documentElement.setAttribute("data-theme", next);
+    if (el.btnToggleTheme) {
+      el.btnToggleTheme.setAttribute("aria-pressed", String(next === "dark"));
+    }
     try {
       localStorage.setItem(THEME_KEY, next);
     } catch {
@@ -315,6 +293,7 @@
       card.className = "tank-card";
       card.id = `tankCard-${tank.id}`;
       card.dataset.level = "pending";
+      card.setAttribute("aria-live", "polite");
 
       card.innerHTML = `
         <div class="tank-card-head">
@@ -326,7 +305,7 @@
         </div>
 
         <div class="tank-visual-wrap">
-          <svg class="tank-svg" viewBox="0 0 150 185" aria-hidden="true">
+          <svg class="tank-svg" viewBox="0 0 150 185" role="img" aria-label="מד מפלס ${escapeAttr(tank.name)}">
             <defs>
               <clipPath id="${clipId}">
                 <rect x="26" y="16" width="98" height="152" rx="22" />
@@ -362,7 +341,7 @@
 
             <rect x="35" y="26" width="8" height="130" rx="4" fill="#ffffff" opacity="0.24" />
 
-            <rect x="46" y="79" width="58" height="26" rx="13" fill="var(--bg-surface)" fill-opacity="0.9" stroke="var(--border-hairline)" />
+            <rect x="46" y="79" width="58" height="26" rx="13" fill="var(--bg-surface)" fill-opacity="0.92" stroke="var(--border-hairline)" />
             <text x="75" y="97" text-anchor="middle" class="tank-pct-overlay" id="tankPctText-${tank.id}">--</text>
           </svg>
         </div>
@@ -378,7 +357,7 @@
           </div>
         </div>
 
-        <div class="tank-sparkline-wrap" title="מגמת משקל אחרונה">
+        <div class="tank-sparkline-wrap" aria-hidden="true">
           <svg class="tank-sparkline" viewBox="0 0 220 32" preserveAspectRatio="none">
             <path class="tank-sparkline-path" id="tankSpark-${tank.id}" d="" />
           </svg>
@@ -452,7 +431,7 @@
       : "עודכן";
     document.getElementById(`tankRemaining-${id}`).textContent = `פנוי ${formatNumber(remaining, 0)} ${cfg.unit}`;
 
-    if (flash) {
+    if (flash && !a11yState.reduceMotion) {
       card.classList.add("just-updated");
       setTimeout(() => card.classList.remove("just-updated"), 550);
     }
@@ -546,12 +525,15 @@
     if (!payload || typeof payload !== "object") return;
 
     if (typeof payload.siteTitle === "string" && payload.siteTitle.trim() && el.pageTitle) {
-      el.pageTitle.textContent = payload.siteTitle.trim();
-      document.title = `${payload.siteTitle.trim()} | TankScale`;
+      const cleanTitle = payload.siteTitle.trim();
+      if (!/tankscale/i.test(cleanTitle)) {
+        el.pageTitle.textContent = cleanTitle;
+        document.title = `${cleanTitle} | מערכת שקילה`;
+      }
     }
     if (typeof payload.siteSubtitle === "string" && payload.siteSubtitle.trim() && el.pageSubtitle) {
       const sub = payload.siteSubtitle.trim();
-      const isLegacyDevSubtitle = /MQTT|ECDSA|Node-RED|Raspberry Pi/i.test(sub);
+      const isLegacyDevSubtitle = /MQTT|ECDSA|Node-RED|Raspberry Pi|TankScale/i.test(sub);
       if (!isLegacyDevSubtitle) {
         el.pageSubtitle.textContent = sub;
       }
@@ -612,7 +594,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     MQTT over WebSockets (WSS) Client
+     Live Connection (MQTT over WSS)
      ------------------------------------------------------------------------ */
   function connectMqtt() {
     disconnectMqtt();
@@ -624,8 +606,8 @@
     }
 
     if (config.publicKey && !importedVerifyKey) {
-      setConnectionBadge("error", "שגיאת מפתח אימות");
-      showNotice("מפתח האימות שהוזן אינו תקין. בדקו את ההגדרות.");
+      setConnectionBadge("error", "שגיאת מערכת");
+      showNotice("מפתח האימות של המערכת אינו תקין.");
       return;
     }
 
@@ -636,7 +618,7 @@
       clean: true,
       connectTimeout: 8000,
       reconnectPeriod: 4000,
-      clientId: `tankscale_${Math.random().toString(16).slice(2, 10)}`,
+      clientId: `weighing_${Math.random().toString(16).slice(2, 10)}`,
     };
 
     if (config.username) options.username = config.username;
@@ -645,8 +627,8 @@
     try {
       mqttClient = window.mqtt.connect(config.brokerUrl, options);
     } catch {
-      setConnectionBadge("error", "כתובת שרת לא תקינה");
-      showNotice("כתובת השרת בהגדרות אינה תקינה.");
+      setConnectionBadge("error", "שגיאת חיבור");
+      showNotice("לא ניתן להתחבר לשרת הנתונים כרגע.");
       return;
     }
 
@@ -662,8 +644,8 @@
 
       mqttClient.subscribe(topics, { qos: 1 }, (err) => {
         if (err) {
-          setConnectionBadge("error", "שגיאת חיבור לערוץ");
-          showNotice("החיבור לשרת הצליח אך לא ניתן להאזין לערוץ הנתונים.");
+          setConnectionBadge("error", "שגיאת תקשורת");
+          showNotice("החיבור לשרת הצליח אך לא ניתן לקבל נתונים כרגע.");
         }
       });
     });
@@ -711,7 +693,6 @@
       parsed = null;
     }
 
-    // Strict verification when public key is configured: silently drop forged/unsigned data
     if (importedVerifyKey) {
       if (topic !== combinedTopic || !parsed || typeof parsed !== "object") {
         return;
@@ -724,7 +705,6 @@
       return;
     }
 
-    // Fallback when no public key is configured
     if (topic === combinedTopic && parsed && typeof parsed === "object") {
       if (typeof parsed.data === "string" && typeof parsed.sig === "string") {
         try {
@@ -757,7 +737,7 @@
   }
 
   /* ------------------------------------------------------------------------
-     UI Status & Modal
+     Helpers & UI Status
      ------------------------------------------------------------------------ */
   function setConnectionBadge(state, label) {
     el.connectionStatus.dataset.state = state;
@@ -771,95 +751,6 @@
 
   function hideNotice() {
     el.noticeBanner.hidden = true;
-  }
-
-  function openSettingsModal() {
-    el.inputPublicKey.value = config.publicKey;
-    el.inputBrokerUrl.value = config.brokerUrl;
-    el.inputTopicPrefix.value = config.topicPrefix;
-    el.inputUsername.value = config.username;
-    el.inputPassword.value = config.password;
-
-    el.tankSettingsList.innerHTML = "";
-    config.tanks.forEach((tank) => {
-      const row = document.createElement("div");
-      row.className = "tank-setting-row";
-      row.innerHTML = `
-        <input type="text" data-tank-name="${tank.id}" value="${escapeAttr(tank.name)}" aria-label="שם מיכל ${tank.id}" placeholder="שם מיכל" required />
-        <input type="number" data-tank-cap="${tank.id}" value="${tank.capacity}" min="1" step="any" aria-label="קיבולת מיכל ${tank.id}" placeholder="קיבולת" required />
-        <input type="text" data-tank-unit="${tank.id}" value="${escapeAttr(tank.unit)}" aria-label="יחידת מידה מיכל ${tank.id}" placeholder="ק״ג" required />
-      `;
-      el.tankSettingsList.appendChild(row);
-    });
-
-    el.settingsModal.hidden = false;
-    el.inputBrokerUrl.focus();
-  }
-
-  function closeSettingsModal() {
-    el.settingsModal.hidden = true;
-  }
-
-  async function handleSettingsSave(evt) {
-    evt.preventDefault();
-    config.publicKey = sanitizePublicKey(el.inputPublicKey.value);
-    config.brokerUrl = el.inputBrokerUrl.value.trim() || HTML_CONFIG.brokerUrl;
-    config.topicPrefix = sanitizePrefix(el.inputTopicPrefix.value);
-    config.username = el.inputUsername.value.trim();
-    config.password = el.inputPassword.value;
-
-    config.tanks.forEach((tank) => {
-      const nameInput = el.tankSettingsList.querySelector(`[data-tank-name="${tank.id}"]`);
-      const capInput = el.tankSettingsList.querySelector(`[data-tank-cap="${tank.id}"]`);
-      const unitInput = el.tankSettingsList.querySelector(`[data-tank-unit="${tank.id}"]`);
-      if (nameInput) tank.name = nameInput.value.trim() || `מיכל ${tank.id}`;
-      if (capInput) tank.capacity = Math.max(1, Number(capInput.value) || 1000);
-      if (unitInput) tank.unit = unitInput.value.trim() || "ק״ג";
-    });
-
-    saveConfig();
-    await loadVerifyKey(config.publicKey);
-    config.tanks.forEach((_, idx) => updateTankCard(idx, false));
-    updateSummary();
-    closeSettingsModal();
-    connectMqtt();
-    showToast("ההגדרות נשמרו");
-  }
-
-  async function copyShareableLink() {
-    const url = new URL(window.location.href);
-    url.searchParams.set("broker", config.brokerUrl);
-    url.searchParams.set("prefix", config.topicPrefix);
-    if (config.publicKey) url.searchParams.set("pub", config.publicKey);
-    else url.searchParams.delete("pub");
-
-    const text = url.toString();
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      ta.style.position = "fixed";
-      ta.style.opacity = "0";
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand("copy");
-      document.body.removeChild(ta);
-    }
-    showToast("הקישור הועתק ללוח");
-  }
-
-  /* ------------------------------------------------------------------------
-     Helpers
-     ------------------------------------------------------------------------ */
-  let toastTimer = null;
-  function showToast(message) {
-    el.toast.textContent = message;
-    el.toast.hidden = false;
-    if (toastTimer) clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => {
-      el.toast.hidden = true;
-    }, 2800);
   }
 
   function clamp(num, min, max) {
@@ -897,38 +788,74 @@
      Event Wiring & Boot
      ------------------------------------------------------------------------ */
   function bindEvents() {
-    el.btnOpenSettings.addEventListener("click", openSettingsModal);
-    el.btnBannerSettings.addEventListener("click", openSettingsModal);
-    el.btnCloseSettings.addEventListener("click", closeSettingsModal);
-    el.btnCancelSettings.addEventListener("click", closeSettingsModal);
     el.btnToggleTheme.addEventListener("click", toggleTheme);
-    el.btnShareLink.addEventListener("click", copyShareableLink);
-    el.settingsForm.addEventListener("submit", handleSettingsSave);
 
-    el.settingsModal.addEventListener("click", (evt) => {
-      if (evt.target === el.settingsModal) closeSettingsModal();
+    el.btnToggleA11y.addEventListener("click", (evt) => {
+      evt.stopPropagation();
+      setA11yPanelOpen(el.a11yPanel.hidden);
+    });
+
+    el.btnCloseA11y.addEventListener("click", () => {
+      setA11yPanelOpen(false);
+      el.btnToggleA11y.focus();
+    });
+
+    document.querySelectorAll(".a11y-scale-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        a11yState.fontScale = btn.dataset.fontScale;
+        saveA11yState();
+        applyA11yState();
+      });
+    });
+
+    el.btnA11yContrast.addEventListener("click", () => {
+      a11yState.highContrast = !a11yState.highContrast;
+      saveA11yState();
+      applyA11yState();
+    });
+
+    el.btnA11yMotion.addEventListener("click", () => {
+      a11yState.reduceMotion = !a11yState.reduceMotion;
+      saveA11yState();
+      applyA11yState();
+    });
+
+    el.btnA11yFont.addEventListener("click", () => {
+      a11yState.readableFont = !a11yState.readableFont;
+      saveA11yState();
+      applyA11yState();
+    });
+
+    el.btnA11yReset.addEventListener("click", () => {
+      a11yState = { ...DEFAULT_A11Y };
+      saveA11yState();
+      applyA11yState();
+    });
+
+    document.addEventListener("click", (evt) => {
+      if (!el.a11yPanel.hidden && !el.a11yPanel.contains(evt.target) && !el.btnToggleA11y.contains(evt.target)) {
+        setA11yPanelOpen(false);
+      }
     });
 
     document.addEventListener("keydown", (evt) => {
-      if (evt.key === "Escape" && !el.settingsModal.hidden) {
-        closeSettingsModal();
+      if (evt.key === "Escape" && !el.a11yPanel.hidden) {
+        setA11yPanelOpen(false);
+        el.btnToggleA11y.focus();
       }
     });
   }
 
   async function init() {
     initTheme();
+    applyA11yState();
 
     if (config.siteTitle && el.pageTitle) {
       el.pageTitle.textContent = config.siteTitle;
-      document.title = `${config.siteTitle} | TankScale`;
+      document.title = `${config.siteTitle} | ניטור משקל מיכלים`;
     }
     if (config.siteSubtitle && el.pageSubtitle) {
       el.pageSubtitle.textContent = config.siteSubtitle;
-    }
-    if (!config.showSettingsButton) {
-      if (el.btnOpenSettings) el.btnOpenSettings.hidden = true;
-      if (el.btnBannerSettings) el.btnBannerSettings.hidden = true;
     }
 
     await loadVerifyKey(config.publicKey);

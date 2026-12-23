@@ -3,10 +3,10 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ניטור משקל מיכלים | TankScale</title>
+  <title>מערכת שקילה | ניטור משקל מיכלים</title>
   <meta
     name="description"
-    content="מערכת ניטור משקל ותפוסה בזמן אמת עבור 4 מיכלים."
+    content="מערכת שקילה — תצוגה עדכנית בזמן אמת של משקל ותפוסת 4 מיכלים."
   />
   <link
     rel="icon"
@@ -22,31 +22,27 @@
   <link rel="stylesheet" href="styles.css" />
   <script>
     /* ======================================================================
-       הגדרות המערכת — ערכו כאן את כל ההגדרות בקובץ ה-HTML
+       הגדרות מערכת השקילה — לעריכה על ידי מנהל המערכת בלבד (ללא ממשק באתר)
        ====================================================================== */
-    window.TANKSCALE_CONFIG = {
-      // כתובת שרת ה-MQTT (WebSockets מאובטח - WSS)
+    window.SYSTEM_CONFIG = {
+      // כתובת שרת הנתונים (MQTT over WSS)
       brokerUrl: "wss://broker.emqx.io:8084/mqtt",
 
       // מזהה הערוץ (Topic Prefix) — חייב להיות זהה לזה שמוגדר ב-Node-RED
       topicPrefix: "pi/tanks",
 
-      // מפתח ציבורי (ECDSA P-256) מה-Raspberry Pi — מונע דחיפת נתונים שקריים
-      // השאירו ריק רק אם אינכם משתמשים בחתימה, או הדביקו את ה-publicKey מ-Node-RED
+      // מפתח ציבורי (ECDSA P-256) מה-Raspberry Pi למניעת דחיפת נתונים שקריים
       publicKey: "",
 
-      // אופציונלי — פרטי התחברות לקריאה בלבד (למשל HiveMQ Cloud)
+      // אופציונלי — פרטי קריאה בלבד (ל-Broker פרטי כגון HiveMQ Cloud)
       username: "",
       password: "",
 
-      // האם להציג את כפתור גלגל השיניים (הגדרות) באתר (שנו ל-false לנעילה מלאה)
-      showSettingsButton: true,
+      // כותרות ברירת מחדל
+      siteTitle: "מערכת שקילה",
+      siteSubtitle: "תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בכל ארבעת המיכלים.",
 
-      // כותרות ברירת מחדל (ניתן לעדכן גם מרחוק מ-Node-RED)
-      siteTitle: "ניטור משקל 4 מיכלים",
-      siteSubtitle: "תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בזמן אמת.",
-
-      // הגדרות ברירת מחדל ל-4 המיכלים (מתעדכנות אוטומטית כשמגיע שידור מ-Node-RED)
+      // הגדרות ברירת מחדל ל-4 המיכלים (מתעדכנות אוטומטית מהשידור החי)
       tanks: [
         { id: 1, name: "מיכל 1 — ראשי",   capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
         { id: 2, name: "מיכל 2 — עתודה",  capacity: 1000, unit: "ק״ג", lowPct: 20, highPct: 92 },
@@ -59,6 +55,8 @@
   <script src="app.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#mainContent">דלג לתוכן הראשי</a>
+
   <div class="app-shell">
     <!-- Top Bar -->
     <header class="topbar">
@@ -72,38 +70,89 @@
             </svg>
           </div>
           <div class="brand-text">
-            <span class="brand-name">TankScale</span>
+            <span class="brand-name">מערכת שקילה</span>
             <span class="brand-sub">ניטור משקל בזמן אמת</span>
           </div>
         </div>
 
         <div class="topbar-controls">
-          <div class="security-badge" id="securityBadge" data-sec="verified" hidden title="אימות מקור נתונים">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z" />
-              <path d="m9 12 2 2 4-4" />
-            </svg>
-            <span id="securityLabel">מאומת</span>
-          </div>
-
           <div class="connection-status" id="connectionStatus" data-state="connecting" role="status" aria-live="polite">
             <span class="status-dot" aria-hidden="true"></span>
             <span class="status-label" id="connectionLabel">מתחבר...</span>
           </div>
 
-          <button type="button" class="icon-btn" id="btnOpenSettings" title="הגדרות מערכת" aria-label="הגדרות מערכת">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
-            </svg>
-          </button>
+          <div class="a11y-anchor">
+            <button
+              type="button"
+              class="icon-btn"
+              id="btnToggleA11y"
+              title="תפריט נגישות"
+              aria-label="פתח תפריט נגישות"
+              aria-expanded="false"
+              aria-controls="a11yPanel"
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="4.5" r="2" />
+                <path d="M5 9.5h14" />
+                <path d="M12 9.5v5" />
+                <path d="m9 20 3-5.5 3 5.5" />
+              </svg>
+            </button>
 
-          <button type="button" class="icon-btn" id="btnToggleTheme" title="החלפת ערכת צבעים" aria-label="החלפת ערכת צבעים">
-            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <!-- Accessibility Panel -->
+            <div class="a11y-panel" id="a11yPanel" role="region" aria-label="אפשרויות נגישות" hidden>
+              <div class="a11y-panel-head">
+                <span class="a11y-panel-title">התאמות נגישות</span>
+                <button type="button" class="a11y-close-btn" id="btnCloseA11y" aria-label="סגור תפריט נגישות">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M18 6 6 18M6 6l12 12" />
+                  </svg>
+                </button>
+              </div>
+
+              <div class="a11y-group">
+                <span class="a11y-group-label">גודל טקסט</span>
+                <div class="a11y-scale-row" role="group" aria-label="בחירת גודל טקסט">
+                  <button type="button" class="a11y-scale-btn is-active" data-font-scale="normal">רגיל</button>
+                  <button type="button" class="a11y-scale-btn" data-font-scale="large">גדול</button>
+                  <button type="button" class="a11y-scale-btn" data-font-scale="xlarge">גדול מאוד</button>
+                </div>
+              </div>
+
+              <div class="a11y-toggles">
+                <button type="button" class="a11y-toggle-btn" id="btnA11yContrast" aria-pressed="false">
+                  <span>ניגודיות גבוהה</span>
+                  <span class="a11y-switch" aria-hidden="true"></span>
+                </button>
+
+                <button type="button" class="a11y-toggle-btn" id="btnA11yMotion" aria-pressed="false">
+                  <span>עצירת אנימציות</span>
+                  <span class="a11y-switch" aria-hidden="true"></span>
+                </button>
+
+                <button type="button" class="a11y-toggle-btn" id="btnA11yFont" aria-pressed="false">
+                  <span>גופן קריא ומרווח</span>
+                  <span class="a11y-switch" aria-hidden="true"></span>
+                </button>
+              </div>
+
+              <button type="button" class="a11y-reset-btn" id="btnA11yReset">איפוס הגדרות נגישות</button>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            class="icon-btn"
+            id="btnToggleTheme"
+            title="תאורת לילה / יום"
+            aria-label="החלפת תאורת לילה ויום"
+            aria-pressed="false"
+          >
+            <svg class="icon-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <circle cx="12" cy="12" r="4" />
               <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
             </svg>
-            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <svg class="icon-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z" />
             </svg>
           </button>
@@ -111,13 +160,13 @@
       </div>
     </header>
 
-    <main class="main-content">
+    <main class="main-content" id="mainContent" tabindex="-1">
       <!-- Hero & Summary Strip -->
       <section class="hero-section" aria-labelledby="pageTitle">
         <div class="hero-copy">
-          <h1 id="pageTitle">ניטור משקל 4 מיכלים</h1>
+          <h1 id="pageTitle">מערכת שקילה</h1>
           <p class="hero-subtitle" id="pageSubtitle">
-            תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בזמן אמת.
+            תצוגה עדכנית של משקל, אחוזי תפוסה ומגמת שינוי בכל ארבעת המיכלים.
           </p>
         </div>
 
@@ -160,12 +209,9 @@
         </div>
       </section>
 
-      <!-- Operational Alert Banner (shown only on connection error / offline) -->
-      <div class="notice-banner" id="noticeBanner" hidden>
+      <!-- Connection Notice Banner (shown only on connection error / offline) -->
+      <div class="notice-banner" id="noticeBanner" role="alert" hidden>
         <div class="notice-text" id="noticeText"></div>
-        <div class="notice-actions">
-          <button type="button" class="btn-ghost btn-sm" id="btnBannerSettings">הגדרות חיבור</button>
-        </div>
       </div>
 
       <!-- 4 Tanks Grid -->
@@ -178,74 +224,10 @@
 
     <footer class="footer">
       <div class="footer-inner">
-        <span>TankScale · מערכת ניטור משקל מיכלים</span>
+        <span>מערכת שקילה</span>
         <span class="footer-meta" id="footerStatusText">שידור חי</span>
       </div>
     </footer>
   </div>
-
-  <!-- Settings Modal -->
-  <div class="modal-backdrop" id="settingsModal" hidden>
-    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle">
-      <div class="modal-header">
-        <h2 id="settingsModalTitle">הגדרות מערכת</h2>
-        <button type="button" class="icon-btn" id="btnCloseSettings" aria-label="סגור חלון">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-            <path d="M18 6 6 18M6 6l12 12" />
-          </svg>
-        </button>
-      </div>
-
-      <form id="settingsForm" class="modal-body">
-        <fieldset class="form-group-section">
-          <legend>אימות וחיבור</legend>
-          <div class="form-grid">
-            <label class="field field-full">
-              <span>כתובת שרת (WSS)</span>
-              <input type="url" id="inputBrokerUrl" dir="ltr" required placeholder="wss://broker.emqx.io:8084/mqtt" />
-            </label>
-
-            <label class="field field-full">
-              <span>מזהה ערוץ (Topic Prefix)</span>
-              <input type="text" id="inputTopicPrefix" dir="ltr" required placeholder="pi/tanks" />
-            </label>
-
-            <label class="field field-full">
-              <span>מפתח אימות ציבורי</span>
-              <input type="text" id="inputPublicKey" dir="ltr" autocomplete="off" placeholder="אופציונלי — מפתח ציבורי מהבקר" />
-            </label>
-
-            <label class="field">
-              <span>שם משתמש (אופציונלי)</span>
-              <input type="text" id="inputUsername" dir="ltr" autocomplete="off" />
-            </label>
-
-            <label class="field">
-              <span>סיסמה (אופציונלי)</span>
-              <input type="password" id="inputPassword" dir="ltr" autocomplete="off" />
-            </label>
-          </div>
-        </fieldset>
-
-        <fieldset class="form-group-section">
-          <legend>שמות וקיבולת מיכלים</legend>
-          <div class="tank-settings-list" id="tankSettingsList">
-            <!-- Generated dynamically -->
-          </div>
-        </fieldset>
-
-        <div class="modal-footer">
-          <button type="button" class="btn-ghost" id="btnShareLink">העתק קישור מוגדר</button>
-          <div class="modal-footer-right">
-            <button type="button" class="btn-secondary" id="btnCancelSettings">ביטול</button>
-            <button type="submit" class="btn-primary">שמור</button>
-          </div>
-        </div>
-      </form>
-    </div>
-  </div>
-
-  <!-- Toast Notification -->
-  <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>
