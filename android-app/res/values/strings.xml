@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">מערכת שקילה</string>
+    <string name="loading_text">טוען מערכת שקילה...</string>
+    <string name="offline_title">אין חיבור לרשת</string>
+    <string name="offline_message">לא ניתן לטעון את הנתונים כרגע. בדקו את החיבור לאינטרנט ונסו שוב.</string>
+    <string name="retry_button">נסה שוב</string>
+</resources>
