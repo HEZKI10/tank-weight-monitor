@@ -409,9 +409,10 @@
         `;
         el.oilTanksGrid.appendChild(card);
       } else {
+        const isNumericName = /^\d+$/.test(String(tank.name).trim());
         card.innerHTML = `
           <div class="tank-card-head">
-            <h2 class="tank-name tank-name-num mono" id="tankName-${tank.id}">${escapeHtml(tank.name)}</h2>
+            <h2 class="tank-name${isNumericName ? " tank-name-num mono" : ""}" id="tankName-${tank.id}">${escapeHtml(tank.name)}</h2>
             <span class="tank-badge" id="tankBadge-${tank.id}">ממתין</span>
           </div>
 
