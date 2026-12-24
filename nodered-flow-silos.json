@@ -1,0 +1,368 @@
+[
+  {
+    "id": "tab_weighing_silos",
+    "type": "tab",
+    "label": "מערכת שקילה - 4 סילו (1–4)",
+    "disabled": false,
+    "info": "זרימה ייעודית עבור 4 הסילו (1–4, עד 10 טון). מתאימה להרצה על רסברי אחד או על כמה רסברים במקביל (באמצעות ENABLED_TANKS). כל סילו משודר ל-Topic נפרד ({prefix}/tank/1..4) עם Retain וחתימת ECDSA P-256."
+  },
+  {
+    "id": "broker_silos_tls",
+    "type": "mqtt-broker",
+    "name": "MQTT Broker (MQTTS TLS)",
+    "broker": "broker.emqx.io",
+    "port": "8883",
+    "tls": "tls_silos_default",
+    "clientid": "",
+    "autoConnect": true,
+    "usetls": true,
+    "protocolVersion": "4",
+    "keepalive": "60",
+    "cleansession": true,
+    "autoUnsubscribe": true
+  },
+  {
+    "id": "tls_silos_default",
+    "type": "tls-config",
+    "name": "TLS מאובטח",
+    "cert": "",
+    "key": "",
+    "ca": "",
+    "certname": "",
+    "keyname": "",
+    "caname": "",
+    "servername": "",
+    "verifyservercert": true
+  },
+  {
+    "id": "cmt_silos_keys",
+    "type": "comment",
+    "z": "tab_weighing_silos",
+    "name": "שלב 1 (חד-פעמי בכל רסברי): לחצו ליצירת מפתח -> הוסיפו את publicKey אל publicKeys ב-index.html",
+    "info": "המפתח הפרטי נשמר מקומית ב-~/.node-red/tankscale-keys.json (הרשאות 600) ולעולם לא יוצא מהרסברי.",
+    "x": 430,
+    "y": 40,
+    "wires": []
+  },
+  {
+    "id": "inj_silos_keygen",
+    "type": "inject",
+    "z": "tab_weighing_silos",
+    "name": "1. יצירת מפתח אבטחה ECDSA (חד-פעמי)",
+    "props": [
+      { "p": "payload" }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "",
+    "payload": "init",
+    "payloadType": "str",
+    "x": 200,
+    "y": 90,
+    "wires": [
+      ["fn_silos_keygen"]
+    ]
+  },
+  {
+    "id": "fn_silos_keygen",
+    "type": "function",
+    "z": "tab_weighing_silos",
+    "name": "יצירת ושמירת מפתח פרטי ב-Pi",
+    "func": "const keyDir = path.join(os.homedir(), '.node-red');\nconst keyFile = path.join(keyDir, 'tankscale-keys.json');\n\nif (!fs.existsSync(keyDir)) {\n  fs.mkdirSync(keyDir, { recursive: true });\n}\n\nlet keys = null;\nif (fs.existsSync(keyFile) && msg.payload !== 'force') {\n  keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  node.status({ fill: 'blue', shape: 'dot', text: 'מפתח קיים נטען בהצלחה' });\n} else {\n  const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', {\n    namedCurve: 'prime256v1',\n    publicKeyEncoding: { type: 'spki', format: 'der' },\n    privateKeyEncoding: { type: 'pkcs8', format: 'pem' }\n  });\n  keys = {\n    algorithm: 'ECDSA-P256-SHA256',\n    createdAt: new Date().toISOString(),\n    publicKeyBase64: publicKey.toString('base64'),\n    privateKeyPem: privateKey\n  };\n  fs.writeFileSync(keyFile, JSON.stringify(keys, null, 2), { mode: 0o600 });\n  node.status({ fill: 'green', shape: 'dot', text: 'מפתח חדש נוצר ונשמר ב-Pi' });\n}\n\nflow.set('silo_private_key', keys.privateKeyPem);\nflow.set('silo_public_key', keys.publicKeyBase64);\n\nmsg.payload = {\n  status: 'הוסיפו את publicKey לתוך מערך window.SYSTEM_CONFIG.publicKeys בקובץ index.html',\n  publicKey: keys.publicKeyBase64,\n  privateKeySavedAt: keyFile\n};\nreturn msg;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      { "var": "crypto", "module": "crypto" },
+      { "var": "fs", "module": "fs" },
+      { "var": "path", "module": "path" },
+      { "var": "os", "module": "os" }
+    ],
+    "x": 500,
+    "y": 90,
+    "wires": [
+      ["dbg_silos_pubkey"]
+    ]
+  },
+  {
+    "id": "dbg_silos_pubkey",
+    "type": "debug",
+    "z": "tab_weighing_silos",
+    "name": "העתיקו publicKey מכאן",
+    "active": true,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "payload",
+    "targetType": "msg",
+    "x": 790,
+    "y": 90,
+    "wires": []
+  },
+  {
+    "id": "cmt_silos_config",
+    "type": "comment",
+    "z": "tab_weighing_silos",
+    "name": "שלב 2: הגדרות 4 הסילו (עד 10 טון) — סמנו ב-ENABLED_TANKS רק את הסילו שמחוברים לרסברי זה",
+    "info": "לדוגמה: רסברי א׳ -> [1, 2] | רסברי ב׳ -> [3, 4] | או [1, 2, 3, 4] אם כולם על רסברי אחד.",
+    "x": 420,
+    "y": 150,
+    "wires": []
+  },
+  {
+    "id": "inj_silos_boot",
+    "type": "inject",
+    "z": "tab_weighing_silos",
+    "name": "טעינת הגדרות בהפעלה",
+    "props": [
+      { "p": "payload" }
+    ],
+    "repeat": "",
+    "crontab": "",
+    "once": true,
+    "onceDelay": "0.5",
+    "topic": "reload_config",
+    "payload": "reload",
+    "payloadType": "str",
+    "x": 170,
+    "y": 200,
+    "wires": [
+      ["fn_silos_config"]
+    ]
+  },
+  {
+    "id": "fn_silos_config",
+    "type": "function",
+    "z": "tab_weighing_silos",
+    "name": "הגדרות 4 הסילו (ערכו כאן)",
+    "func": "// === 1. זהה ל-index.html ===\nconst TOPIC_PREFIX = 'pi/tanks';\n\n// === 2. אילו סילו מחוברים לרסברי הזה? (למשל [1, 2] או [3, 4] או [1, 2, 3, 4]) ===\nconst ENABLED_TANKS = [1, 2, 3, 4];\n\n// === 3. קיבולת וכיול (אם החיישן מחזיר ק״ג במקום טון, שנו scaleFactor ל-0.001) ===\nconst cfg = {\n  topicPrefix: TOPIC_PREFIX,\n  enabledTanks: ENABLED_TANKS,\n  tanks: [\n    { id: 1, name: '1', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 2, name: '2', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 3, name: '3', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 4, name: '4', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 }\n  ]\n};\n\nflow.set('silo_config', cfg);\nif (!flow.get('silo_known_weights')) {\n  flow.set('silo_known_weights', {});\n}\n\nconst keyFile = path.join(os.homedir(), '.node-red', 'tankscale-keys.json');\nif (fs.existsSync(keyFile)) {\n  const keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  flow.set('silo_private_key', keys.privateKeyPem);\n  flow.set('silo_public_key', keys.publicKeyBase64);\n  node.status({ fill: 'green', shape: 'dot', text: `סילו פעילים: [${ENABLED_TANKS.join(',')}]` });\n} else {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'לחצו על שלב 1 ליצירת מפתח' });\n}\n\nreturn null;",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      { "var": "fs", "module": "fs" },
+      { "var": "path", "module": "path" },
+      { "var": "os", "module": "os" }
+    ],
+    "x": 480,
+    "y": 200,
+    "wires": [
+      []
+    ]
+  },
+  {
+    "id": "cmt_silos_sensors",
+    "type": "comment",
+    "z": "tab_weighing_silos",
+    "name": "שלב 3: חברו את חיישני הסילו (msg.topic = tank1..tank4 או 1..4) לצומת הקליטה",
+    "info": "כל סילו משודר ל-Topic נפרד ({prefix}/tank/1..4) רק אם קיבל קריאה בפועל על רסברי זה.",
+    "x": 380,
+    "y": 265,
+    "wires": []
+  },
+  {
+    "id": "inj_silo1_test",
+    "type": "inject",
+    "z": "tab_weighing_silos",
+    "name": "סילו 1 (בדיקה: 7.42 טון)",
+    "props": [
+      { "p": "payload" },
+      { "p": "topic", "vt": "str" }
+    ],
+    "topic": "tank1",
+    "payload": "7.42",
+    "payloadType": "num",
+    "x": 160,
+    "y": 315,
+    "wires": [
+      ["fn_silos_ingest"]
+    ]
+  },
+  {
+    "id": "inj_silo2_test",
+    "type": "inject",
+    "z": "tab_weighing_silos",
+    "name": "סילו 2 (בדיקה: 5.18 טון)",
+    "props": [
+      { "p": "payload" },
+      { "p": "topic", "vt": "str" }
+    ],
+    "topic": "tank2",
+    "payload": "5.18",
+    "payloadType": "num",
+    "x": 160,
+    "y": 360,
+    "wires": [
+      ["fn_silos_ingest"]
+    ]
+  },
+  {
+    "id": "inj_silo3_test",
+    "type": "inject",
+    "z": "tab_weighing_silos",
+    "name": "סילו 3 (בדיקה: 8.85 טון)",
+    "props": [
+      { "p": "payload" },
+      { "p": "topic", "vt": "str" }
+    ],
+    "topic": "tank3",
+    "payload": "8.85",
+    "payloadType": "num",
+    "x": 160,
+    "y": 405,
+    "wires": [
+      ["fn_silos_ingest"]
+    ]
+  },
+  {
+    "id": "inj_silo4_test",
+    "type": "inject",
+    "z": "tab_weighing_silos",
+    "name": "סילו 4 (בדיקה: 1.54 טון)",
+    "props": [
+      { "p": "payload" },
+      { "p": "topic", "vt": "str" }
+    ],
+    "topic": "tank4",
+    "payload": "1.54",
+    "payloadType": "num",
+    "x": 160,
+    "y": 450,
+    "wires": [
+      ["fn_silos_ingest"]
+    ]
+  },
+  {
+    "id": "fn_silos_ingest",
+    "type": "function",
+    "z": "tab_weighing_silos",
+    "name": "קליטת חיישן סילו + כיול",
+    "func": "const cfg = flow.get('silo_config');\nif (!cfg) {\n  node.warn('הגדרות הסילו עדיין לא נטענו');\n  return null;\n}\n\nlet tankId = Number(msg.tankId);\nif (!tankId && typeof msg.topic === 'string') {\n  const m = msg.topic.match(/([1-4])$/);\n  if (m) tankId = Number(m[1]);\n}\n\nif (tankId < 1 || tankId > 4) {\n  node.warn('יש להגדיר msg.topic = tank1..tank4 או msg.tankId = 1..4');\n  return null;\n}\n\nif (Array.isArray(cfg.enabledTanks) && !cfg.enabledTanks.includes(tankId)) {\n  return null;\n}\n\nconst tankCfg = cfg.tanks.find(t => t.id === tankId);\nconst rawVal = typeof msg.payload === 'object' && msg.payload !== null\n  ? Number(msg.payload.weight)\n  : Number(msg.payload);\n\nif (!Number.isFinite(rawVal)) {\n  node.warn(`ערך משקל לא תקין לסילו ${tankId}: ${msg.payload}`);\n  return null;\n}\n\nconst calibrated = Math.max(0, (rawVal - (tankCfg.tareOffset || 0)) * (tankCfg.scaleFactor || 1));\nconst rounded = Number(calibrated.toFixed(2));\n\nconst known = flow.get('silo_known_weights') || {};\nknown[tankId] = rounded;\nflow.set('silo_known_weights', known);\n\nconst summary = Object.keys(known)\n  .map(Number)\n  .sort((a, b) => a - b)\n  .map(id => `${id}:${known[id]}`)\n  .join(' | ');\n\nnode.status({ fill: 'blue', shape: 'dot', text: summary });\n\nreturn { topic: 'publish_tank', tankId, payload: rounded };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 490,
+    "y": 380,
+    "wires": [
+      ["fn_silos_publish"]
+    ]
+  },
+  {
+    "id": "inj_silos_heartbeat",
+    "type": "inject",
+    "z": "tab_weighing_silos",
+    "name": "סנכרון תקופתי (כל 15 שניות)",
+    "props": [
+      { "p": "payload" }
+    ],
+    "repeat": "15",
+    "crontab": "",
+    "once": false,
+    "onceDelay": 0.1,
+    "topic": "heartbeat",
+    "payload": "true",
+    "payloadType": "bool",
+    "x": 170,
+    "y": 525,
+    "wires": [
+      ["fn_silos_publish"]
+    ]
+  },
+  {
+    "id": "inj_silos_sim",
+    "type": "inject",
+    "z": "tab_weighing_silos",
+    "name": "בדיקת שידור לסילו הפעילים",
+    "props": [
+      { "p": "payload" }
+    ],
+    "topic": "simulate_silos",
+    "payload": "true",
+    "payloadType": "bool",
+    "x": 170,
+    "y": 575,
+    "wires": [
+      ["fn_silos_sim"]
+    ]
+  },
+  {
+    "id": "fn_silos_sim",
+    "type": "function",
+    "z": "tab_weighing_silos",
+    "name": "קריאות דמה לסילו (0–10 טון)",
+    "func": "const cfg = flow.get('silo_config');\nif (!cfg) return null;\n\nconst ranges = { 1: [6.8, 1.4], 2: [4.5, 1.2], 3: [8.1, 0.9], 4: [1.2, 0.7] };\nconst known = flow.get('silo_known_weights') || {};\nconst enabled = Array.isArray(cfg.enabledTanks) ? cfg.enabledTanks : [1, 2, 3, 4];\n\nfor (const id of enabled) {\n  const [base, span] = ranges[id] || [5, 1];\n  known[id] = Number((base + Math.random() * span).toFixed(2));\n}\nflow.set('silo_known_weights', known);\n\nnode.status({ fill: 'green', shape: 'ring', text: `בדיקה לסילו [${enabled.join(',')}]` });\nreturn { topic: 'heartbeat', payload: true };",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [],
+    "x": 490,
+    "y": 575,
+    "wires": [
+      ["fn_silos_publish"]
+    ]
+  },
+  {
+    "id": "fn_silos_publish",
+    "type": "function",
+    "z": "tab_weighing_silos",
+    "name": "חתימת ECDSA ופרסום נפרד לכל סילו",
+    "func": "const cfg = flow.get('silo_config');\nconst known = flow.get('silo_known_weights') || {};\nconst privateKeyPem = flow.get('silo_private_key');\n\nif (!cfg) {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'ממתין להגדרות' });\n  return null;\n}\nif (!privateKeyPem) {\n  node.status({ fill: 'red', shape: 'ring', text: 'חסר מפתח! לחצו על שלב 1' });\n  node.warn('לא נמצא מפתח ECDSA. לחצו על \"1. יצירת מפתח אבטחה ECDSA\"');\n  return null;\n}\n\nconst enabledSet = new Set(Array.isArray(cfg.enabledTanks) ? cfg.enabledTanks : [1, 2, 3, 4]);\n\nlet targetIds = [];\nif (typeof msg.tankId === 'number' && enabledSet.has(msg.tankId) && typeof known[msg.tankId] === 'number') {\n  targetIds = [msg.tankId];\n} else {\n  targetIds = Object.keys(known)\n    .map(Number)\n    .filter(id => enabledSet.has(id) && typeof known[id] === 'number')\n    .sort((a, b) => a - b);\n}\n\nif (targetIds.length === 0) return null;\n\nconst seqMap = flow.get('silo_seq_map') || {};\nconst outMsgs = [];\n\nfor (const id of targetIds) {\n  const tankCfg = cfg.tanks.find(t => t.id === id);\n  if (!tankCfg) continue;\n\n  const seq = Math.max(Date.now(), (seqMap[id] || 0) + 1);\n  seqMap[id] = seq;\n\n  const payloadObj = {\n    v: 2,\n    id: tankCfg.id,\n    seq,\n    weight: Number(known[id].toFixed(2)),\n    capacity: tankCfg.capacity,\n    unit: tankCfg.unit,\n    lowPct: tankCfg.lowPct,\n    highPct: tankCfg.highPct,\n    timestamp: new Date().toISOString()\n  };\n\n  const canonicalData = JSON.stringify(payloadObj);\n  const signature = crypto.sign('sha256', Buffer.from(canonicalData, 'utf8'), {\n    key: privateKeyPem,\n    dsaEncoding: 'ieee-p1363'\n  }).toString('base64');\n\n  outMsgs.push({\n    topic: `${cfg.topicPrefix}/tank/${tankCfg.id}`,\n    qos: 1,\n    retain: true,\n    payload: { data: canonicalData, sig: signature }\n  });\n}\n\nflow.set('silo_seq_map', seqMap);\n\nconst nowStr = new Date().toLocaleTimeString('he-IL', { hour12: false });\nnode.status({ fill: 'green', shape: 'dot', text: `סילו [${targetIds.join(',')}] · ${nowStr}` });\n\nreturn [outMsgs];",
+    "outputs": 1,
+    "timeout": 0,
+    "noerr": 0,
+    "initialize": "",
+    "finalize": "",
+    "libs": [
+      { "var": "crypto", "module": "crypto" }
+    ],
+    "x": 830,
+    "y": 380,
+    "wires": [
+      [
+        "mqtt_silos_out",
+        "dbg_silos_out"
+      ]
+    ]
+  },
+  {
+    "id": "mqtt_silos_out",
+    "type": "mqtt out",
+    "z": "tab_weighing_silos",
+    "name": "פרסום מאובטח לסילו (Retain)",
+    "topic": "",
+    "qos": "1",
+    "retain": "true",
+    "respTopic": "",
+    "contentType": "application/json",
+    "broker": "broker_silos_tls",
+    "x": 1140,
+    "y": 350,
+    "wires": []
+  },
+  {
+    "id": "dbg_silos_out",
+    "type": "debug",
+    "z": "tab_weighing_silos",
+    "name": "יומן שידור סילו",
+    "active": false,
+    "tosidebar": true,
+    "console": false,
+    "tostatus": false,
+    "complete": "true",
+    "targetType": "full",
+    "x": 1100,
+    "y": 410,
+    "wires": []
+  }
+]

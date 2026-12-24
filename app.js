@@ -18,12 +18,11 @@
     password: "",
     siteTitle: "מערכת שקילה",
     tanks: [
-      { id: 1, name: "1",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-      { id: 2, name: "2",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-      { id: 3, name: "3",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-      { id: 4, name: "4",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-      { id: 5, name: "שמן 1", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-      { id: 6, name: "שמן 2", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 1, name: "1",   kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 2, name: "2",   kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 3, name: "3",   kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 4, name: "4",   kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 5, name: "שמן", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
     ],
   };
 
@@ -54,6 +53,17 @@
       if (clean && !keyList.includes(clean)) keyList.push(clean);
     }
 
+    const sourceTanks = Array.isArray(raw.tanks) && raw.tanks.length > 0 ? raw.tanks : FALLBACK_CONFIG.tanks;
+    const normalizedTanks = sourceTanks.map((t, i) => ({
+      id: typeof t.id === "number" ? t.id : i + 1,
+      name: String(t.name || i + 1),
+      kind: t.kind === "oil" ? "oil" : "main",
+      capacity: typeof t.capacity === "number" && t.capacity > 0 ? t.capacity : 10,
+      unit: String(t.unit || "טון"),
+      lowPct: typeof t.lowPct === "number" ? t.lowPct : 20,
+      highPct: typeof t.highPct === "number" ? t.highPct : 92,
+    }));
+
     return {
       ...FALLBACK_CONFIG,
       ...raw,
@@ -62,11 +72,7 @@
       publicKeys: keyList,
       username: String(raw.username || "").trim(),
       password: String(raw.password || ""),
-      tanks: FALLBACK_CONFIG.tanks.map((def, i) => ({
-        ...def,
-        ...(Array.isArray(raw.tanks) && raw.tanks[i] ? raw.tanks[i] : {}),
-        id: i + 1,
-      })),
+      tanks: normalizedTanks,
     };
   }
 
@@ -517,11 +523,11 @@
       el.systemAlertSummary.textContent = "ממתין לנתונים...";
     } else if (critCount > 0) {
       el.systemAlertSummary.textContent =
-        critCount === 1 ? "מיכל 1 ברמת התראה" : `${critCount} מיכלים ברמת התראה`;
+        critCount === 1 ? "מיכל אחד בהתראה" : `${critCount} מיכלים בהתראה`;
       el.systemAlertSummary.classList.add("has-crit");
     } else if (warnCount > 0) {
       el.systemAlertSummary.textContent =
-        warnCount === 1 ? "מיכל 1 למעקב" : `${warnCount} מיכלים למעקב`;
+        warnCount === 1 ? "מיכל אחד למעקב" : `${warnCount} מיכלים למעקב`;
       el.systemAlertSummary.classList.add("has-warn");
     } else {
       el.systemAlertSummary.textContent = "הכל תקין";

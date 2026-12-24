@@ -696,8 +696,12 @@ body {
 
 .oil-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
   gap: 1.15rem;
+}
+
+.oil-grid:has(> :only-child) {
+  max-width: 560px;
 }
 
 /* Tank Cards

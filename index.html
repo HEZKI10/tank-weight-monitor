@@ -46,14 +46,13 @@
       // כותרת הדף
       siteTitle: "מערכת שקילה",
 
-      // 4 מיכלים ראשיים (עד 10 טון) + 2 מיכלי שמן
+      // 4 סילו (עד 10 טון) + מיכל שמן מאוחד (ניתן להוסיף בעתיד מיכל שמן שני עם id: 6)
       tanks: [
-        { id: 1, name: "1",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-        { id: 2, name: "2",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-        { id: 3, name: "3",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-        { id: 4, name: "4",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-        { id: 5, name: "שמן 1", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-        { id: 6, name: "שמן 2", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 }
+        { id: 1, name: "1",   kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 2, name: "2",   kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 3, name: "3",   kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 4, name: "4",   kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+        { id: 5, name: "שמן", kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 }
       ]
     };
   </script>
@@ -167,7 +166,7 @@
       <!-- Compact Summary Strip -->
       <section class="summary-strip" aria-label="סיכום כללי">
         <div class="summary-item">
-          <span class="summary-label">סה״כ מיכלים 1–4</span>
+          <span class="summary-label">סה״כ סילו 1–4</span>
           <div class="summary-value-row">
             <span class="summary-value mono" id="totalMainWeight">--</span>
             <span class="summary-unit" id="totalMainUnit">טון</span>
@@ -177,7 +176,7 @@
         <div class="summary-divider" aria-hidden="true"></div>
 
         <div class="summary-item">
-          <span class="summary-label">סה״כ מיכלי שמן</span>
+          <span class="summary-label">מיכל שמן</span>
           <div class="summary-value-row">
             <span class="summary-value mono" id="totalOilWeight">--</span>
             <span class="summary-unit" id="totalOilUnit">טון</span>
@@ -208,16 +207,16 @@
         <div class="notice-text" id="noticeText"></div>
       </div>
 
-      <!-- 4 Main Numbered Tanks -->
-      <section class="tanks-section" aria-label="מיכלים 1 עד 4">
+      <!-- 4 Main Numbered Silos -->
+      <section class="tanks-section" aria-label="סילו 1 עד 4">
         <div class="tanks-grid" id="mainTanksGrid">
           <!-- Rendered dynamically by app.js -->
         </div>
       </section>
 
-      <!-- 2 Oil Tanks -->
+      <!-- Unified Oil Tank -->
       <section class="oil-section" aria-labelledby="oilSectionTitle">
-        <h2 class="section-heading" id="oilSectionTitle">מיכלי שמן</h2>
+        <h2 class="section-heading" id="oilSectionTitle">מיכל שמן</h2>
         <div class="oil-grid" id="oilTanksGrid">
           <!-- Rendered dynamically by app.js -->
         </div>
