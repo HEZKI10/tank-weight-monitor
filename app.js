@@ -20,8 +20,8 @@
     tanks: [
       { id: 1, name: "סילו פיתות למעלה", kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
       { id: 2, name: "סילו לאפות",        kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-      { id: 3, name: "סילו קו רידוד",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
-      { id: 4, name: "סילו חלות",         kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 3, name: "סילו חלות",         kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
+      { id: 4, name: "סילו קו רידוד",     kind: "main", capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
       { id: 5, name: "שמן",               kind: "oil",  capacity: 10, unit: "טון", lowPct: 20, highPct: 92 },
     ],
   };
