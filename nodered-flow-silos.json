@@ -139,7 +139,7 @@
     "type": "function",
     "z": "tab_weighing_silos",
     "name": "הגדרות 4 הסילו (ערכו כאן)",
-    "func": "// === 1. זהה ל-index.html ===\nconst TOPIC_PREFIX = 'pi/tanks';\n\n// === 2. אילו סילו מחוברים לרסברי הזה? (למשל [1, 2] או [3, 4] או [1, 2, 3, 4]) ===\nconst ENABLED_TANKS = [1, 2, 3, 4];\n\n// === 3. קיבולת וכיול (אם החיישן מחזיר ק״ג במקום טון, שנו scaleFactor ל-0.001) ===\nconst cfg = {\n  topicPrefix: TOPIC_PREFIX,\n  enabledTanks: ENABLED_TANKS,\n  tanks: [\n    { id: 1, name: '1', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 2, name: '2', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 3, name: '3', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 4, name: '4', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 }\n  ]\n};\n\nflow.set('silo_config', cfg);\nif (!flow.get('silo_known_weights')) {\n  flow.set('silo_known_weights', {});\n}\n\nconst keyFile = path.join(os.homedir(), '.node-red', 'tankscale-keys.json');\nif (fs.existsSync(keyFile)) {\n  const keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  flow.set('silo_private_key', keys.privateKeyPem);\n  flow.set('silo_public_key', keys.publicKeyBase64);\n  node.status({ fill: 'green', shape: 'dot', text: `סילו פעילים: [${ENABLED_TANKS.join(',')}]` });\n} else {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'לחצו על שלב 1 ליצירת מפתח' });\n}\n\nreturn null;",
+    "func": "// === 1. זהה ל-index.html ===\nconst TOPIC_PREFIX = 'pi/tanks';\n\n// === 2. אילו סילו מחוברים לרסברי הזה? (למשל [1, 2] או [3, 4] או [1, 2, 3, 4]) ===\nconst ENABLED_TANKS = [1, 2, 3, 4];\n\n// === 3. קיבולת וכיול (אם החיישן מחזיר ק״ג במקום טון, שנו scaleFactor ל-0.001) ===\nconst cfg = {\n  topicPrefix: TOPIC_PREFIX,\n  enabledTanks: ENABLED_TANKS,\n  tanks: [\n    { id: 1, name: 'סילו פיתות למעלה', capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 2, name: 'סילו לאפות',        capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 3, name: 'סילו קו רידוד',     capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 },\n    { id: 4, name: 'סילו חלות',         capacity: 10, unit: 'טון', lowPct: 20, highPct: 92, tareOffset: 0, scaleFactor: 1 }\n  ]\n};\n\nflow.set('silo_config', cfg);\nif (!flow.get('silo_known_weights')) {\n  flow.set('silo_known_weights', {});\n}\n\nconst keyFile = path.join(os.homedir(), '.node-red', 'tankscale-keys.json');\nif (fs.existsSync(keyFile)) {\n  const keys = JSON.parse(fs.readFileSync(keyFile, 'utf8'));\n  flow.set('silo_private_key', keys.privateKeyPem);\n  flow.set('silo_public_key', keys.publicKeyBase64);\n  node.status({ fill: 'green', shape: 'dot', text: `סילו פעילים: [${ENABLED_TANKS.join(',')}]` });\n} else {\n  node.status({ fill: 'yellow', shape: 'ring', text: 'לחצו על שלב 1 ליצירת מפתח' });\n}\n\nreturn null;",
     "outputs": 1,
     "timeout": 0,
     "noerr": 0,
@@ -170,7 +170,7 @@
     "id": "inj_silo1_test",
     "type": "inject",
     "z": "tab_weighing_silos",
-    "name": "סילו 1 (בדיקה: 7.42 טון)",
+    "name": "1: סילו פיתות למעלה (7.42 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -178,7 +178,7 @@
     "topic": "tank1",
     "payload": "7.42",
     "payloadType": "num",
-    "x": 160,
+    "x": 180,
     "y": 315,
     "wires": [
       ["fn_silos_ingest"]
@@ -188,7 +188,7 @@
     "id": "inj_silo2_test",
     "type": "inject",
     "z": "tab_weighing_silos",
-    "name": "סילו 2 (בדיקה: 5.18 טון)",
+    "name": "2: סילו לאפות (5.18 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -196,7 +196,7 @@
     "topic": "tank2",
     "payload": "5.18",
     "payloadType": "num",
-    "x": 160,
+    "x": 170,
     "y": 360,
     "wires": [
       ["fn_silos_ingest"]
@@ -206,7 +206,7 @@
     "id": "inj_silo3_test",
     "type": "inject",
     "z": "tab_weighing_silos",
-    "name": "סילו 3 (בדיקה: 8.85 טון)",
+    "name": "3: סילו קו רידוד (8.85 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -214,7 +214,7 @@
     "topic": "tank3",
     "payload": "8.85",
     "payloadType": "num",
-    "x": 160,
+    "x": 170,
     "y": 405,
     "wires": [
       ["fn_silos_ingest"]
@@ -224,7 +224,7 @@
     "id": "inj_silo4_test",
     "type": "inject",
     "z": "tab_weighing_silos",
-    "name": "סילו 4 (בדיקה: 1.54 טון)",
+    "name": "4: סילו חלות (1.54 טון)",
     "props": [
       { "p": "payload" },
       { "p": "topic", "vt": "str" }
@@ -232,7 +232,7 @@
     "topic": "tank4",
     "payload": "1.54",
     "payloadType": "num",
-    "x": 160,
+    "x": 170,
     "y": 450,
     "wires": [
       ["fn_silos_ingest"]
